@@ -1,0 +1,18 @@
+# Les voix, les fiches des mots et les modèles : un seul volume sur le NAS
+# (nfs-client, /k8s sur le SSD), partagé entre la page (captation) et
+# l'entraîneur (Jobs sur bob), d'où ReadWriteMany. Aucune copie ailleurs :
+# ni S3, ni git, ni le disque de bob (décision de Ludo, 2026-11-02 : les voix
+# restent ici jusqu'à ce qu'il les efface). Pas de SQLite dessus, seulement
+# des fichiers écrits d'un coup (WAV) ou remplacés atomiquement (JSON).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mots-eveil
+  namespace: mots-eveil
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-client
+  resources:
+    requests:
+      storage: 20Gi

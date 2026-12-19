@@ -1,0 +1,41 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emxallure01
+title: "L — L'allure des dessins"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  weekdays:
+  - 0
+  hours:
+  - 7
+  minutes:
+  - 55
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 5400
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Dimanche 07:55 (créé 2026-12-12 ; avant : tâche planifiée de l'appli, dans le nuage). Opus juge l'allure et la structure des deux dessins du site (/architecture, /inventaire), pas les faits : claude -p --model opus, lire et éditer seulement. Le script garde src/components, src/styles et les consignes de nuit, construit, passe check-diagram-lint et scan-public, ouvre la PR vers dev (brouillon si une vérification échoue). Une PR « Allure des dessins » déjà ouverte = semaine sautée.
+  nixos-iac scripts/drawings-look.sh. Secret cronicle-ssh-allure-dessins. Kuma push 95.
+params:
+  script: |
+    #!/bin/sh
+    # L — L'allure des dessins
+    # Runs nixos-iac scripts/drawings-look.sh ON COQUILLE (console container,
+    # port 2222) via a dedicated forced-command key -- the client command below is
+    # ignored, the key decides what runs (run-from-cp-1.sh fetches cp-1 first).
+    # Host key pinned from /keys/known_hosts (the [coquille.lab.example]:2222 entry).
+    set -u
+    OUT=$(ssh -i /keys/allure-dessins/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

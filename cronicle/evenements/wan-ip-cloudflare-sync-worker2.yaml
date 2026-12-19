@@ -1,0 +1,35 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emrva7vaa01
+title: "WAN IP Cloudflare Sync (worker2)"
+category: "Runs elsewhere"
+enabled: 0
+timing: false
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 300
+catch_up: 0
+max_children: 0
+notes: |-
+  PLACEHOLDER -- moved out of Cronicle 2026-07-22. Inventory only.
+
+  STALE SCRIPT TEXT: this event's placeholder script still says "coquille
+  crontab". That was true in July. Since the 2026-08-05 jumphost cutover the job
+  is the wan-ip-sync SYSTEMD TIMER on worker2 (every 10 min), declared in
+  nixos-iac. The event title was corrected 2026-08-09; the script body was left
+  untouched so the cleanup pass changed no params.
+
+  Alerts: Kuma push monitor 22 "WAN IP Cloudflare sync (router)" -- also
+  named for a host it no longer runs on.
+  Gotcha: the old crontab version needed an explicit PATH= line; cron has none.
+
+  Do NOT enable without first disabling the worker2 timer, or it runs twice --
+  that exact mixup has already happened once.
+params:
+  script: |-
+    #!/bin/sh
+    echo "Placeholder only -- actual job runs via coquille crontab (*/10 * * * * /home/ludorl82/scripts/wan_ip_cloudflare_sync.sh), not Cronicle. See net-cfgs/credentials.md."
+  annotate: 1
+  json: 0

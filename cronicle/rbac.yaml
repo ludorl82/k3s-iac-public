@@ -1,0 +1,343 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cronicle-job-trigger
+  namespace: cronicle
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: unifi
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: unifi
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: kuma
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: kuma
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: ntfy
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: ntfy
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+# Cronicle backs itself up. Living in this namespace grants the SA nothing on
+# its own, so it needs the same explicit Role here as anywhere else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: cronicle
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: cronicle
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: logging
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: logging
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: numeriseur
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: numeriseur
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+# The model bench (banc-modeles/): Cronicle only starts the orchestrator
+# (kubectl create job --from=cronjob/banc-veille); the orchestrator creates
+# the bench Jobs itself, under its own ServiceAccount.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: banc-modeles
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: banc-modeles
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+# Certificat automatron (2026-10-31): automatron-cert/cronjob.yaml.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: automatron-cert
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: automatron-cert
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+# Mots d'éveil (2026-11-03) : mots-eveil/entraineur.yaml, événement
+# « Entraîner les mots d'éveil ».
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: mots-eveil
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: mots-eveil
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronicle-job-trigger
+  namespace: visites-outils
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronicle-job-trigger
+  namespace: visites-outils
+subjects:
+  - kind: ServiceAccount
+    name: cronicle-job-trigger
+    namespace: cronicle
+roleRef:
+  kind: Role
+  name: cronicle-job-trigger
+  apiGroup: rbac.authorization.k8s.io

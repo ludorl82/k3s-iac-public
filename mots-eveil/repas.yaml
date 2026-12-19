@@ -1,0 +1,64 @@
+# Le son des repas, du Voice PE de la salle à manger vers le NAS, pour
+# entraîner les mots d'éveil : avec l'accord des personnes enregistrées, dans
+# des créneaux fixés et sur une période limitée, gardé 60 jours après la fin
+# puis effacé. Voir repas/recepteur.py.
+#
+# Sur bob, en hostNetwork : bob est sur le VLAN 50 avec les Voice PE
+# (mvhost50, 203.0.113.129), et son pare-feu n'ouvre 7051/udp qu'au Voice PE
+# de la salle à manger (nixos-iac hosts/bob). L'horaire est dans HA (ha-iac),
+# et le récepteur le revérifie : hors des créneaux, il jette tout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: repas
+  namespace: mots-eveil
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      app: repas
+  template:
+    metadata:
+      labels:
+        app: repas
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: bob
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: repas
+          image: python:3.15.3-slim-trixie
+          command: ["python3", "-I", "-u", "/app/recepteur.py"]
+          env:
+            - { name: EVEIL_DONNEES, value: /donnees }
+            - { name: EVEIL_REPAS_PORT, value: "7051" }
+            - { name: EVEIL_REPAS_SOURCE, value: 203.0.113.100 }  # Voice PE 000001 (réservation Kea)
+            - { name: EVEIL_REPAS_DEBUT, value: "2026-11-05" }
+            - { name: EVEIL_REPAS_JOURS, value: "14" }
+            - { name: EVEIL_REPAS_CRENEAUX, value: "HH:00-HH:00,HH:00-HH:00" }
+            - { name: EVEIL_REPAS_GARDE_JOURS, value: "60" }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: app, mountPath: /app, readOnly: true }
+            - { name: donnees, mountPath: /donnees }
+      volumes:
+        - name: app
+          configMap:
+            name: repas
+        - name: donnees
+          persistentVolumeClaim:
+            claimName: mots-eveil

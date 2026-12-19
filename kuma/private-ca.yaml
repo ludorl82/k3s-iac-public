@@ -1,0 +1,32 @@
+# Root cert of the lab's private CA (pki.example.com). Public material, safe
+# in git — it is the same cert the NixOS fleet installs declaratively via
+# nixos-iac modules/private-ca.nix. Mounted into the Kuma pod and pointed at by
+# NODE_EXTRA_CA_CERTS so *.lab.example monitors validate properly rather than
+# being downgraded to ignoreTls.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: private-ca
+  namespace: kuma
+data:
+  pki-example-root.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIDWzCCAkOgAwIBAgIUdRxoqtq6nzNg/XygphiZ+eQwyt0wDQYJKoZIhvcNAQEL
+    BQAwPTELMAkGA1UEBhMCWFgxFDASBgNVBAoMC0V4YW1wbGUgTGFiMRgwFgYDVQQD
+    DA9wa2kuZXhhbXBsZS5jb20wHhcNMjYxMjE5MDczMDE0WhcNMjcwMTE4MDczMDE0
+    WjA9MQswCQYDVQQGEwJYWDEUMBIGA1UECgwLRXhhbXBsZSBMYWIxGDAWBgNVBAMM
+    D3BraS5leGFtcGxlLmNvbTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB
+    ANJjFmBXF6lLki2PLmeb/HwU5mFgh/9VRFjOsgw3XiGxh0FsMQguARZUZwbsi91U
+    LokWWbxtJ4obRtcjKqfvpAAoBz+IeHWmmtoIwFA1cK12nlVlLdklXpYyqk3/XPYp
+    w09PXC+l4YeioIXpWLSFZ+kMDsO3tjPDYru4ZfDNv86MOju75racU4RcAao6dF/a
+    SsK107hKGmVyZwV5lRqTlsTwObIjNktBLQ7+M7HK8fOzjhGAecJAMH6R+/EXoHXB
+    oLszgL7JmLhdWc0FEHk5Tk+nv76M1tOgls2YGHl6Li/YxPLYk0zkGV7LxLMkkvQy
+    uczsI+LTDDPNO+sV2ZJGIrsCAwEAAaNTMFEwHQYDVR0OBBYEFMnhNnf7ejKkH4Ry
+    cvmVXHQ4wuicMB8GA1UdIwQYMBaAFMnhNnf7ejKkH4RycvmVXHQ4wuicMA8GA1Ud
+    EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBACtAF+ubXlUGv+FrPoDhTgem
+    2QcGzZXwg1Vd+0jhsf/RkcNyKsaF/RQ145oCceaapRXs6RgI+h7XmVfuH5mWceIW
+    LOsUimOJFVYbqyOz8cms/SddIl+s4yN+XxzHV6Qm94Ht1kXplAXtrQrdiDN0U9J5
+    dMXWdW4FSlpx1OWlkXixlcoNgSOUTy9ttQI+y3otN5vhjGUiHb7c3o3ETf0aYTD8
+    BK5pBwbLgUQR/Vm/XW+VvVKWJu8JR5QJUTraCkjXNW9FXR2R2QSuor0VYw8yluEO
+    kfdiRp/uUMfeThboKlvDsuGSB+dR8qFXZQbDyAs+6X/JvbXsubrTFakiW5V2U38=
+    -----END CERTIFICATE-----

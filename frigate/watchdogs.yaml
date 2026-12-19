@@ -1,0 +1,71 @@
+# Frigate's two Kuma heartbeats, host cron on the Frigate host until
+# 2026-10-24 (nixos-iac modules/frigate-host.nix). Sub-hourly on purpose,
+# which is why they are CronJobs and not Cronicle events (Cronicle only holds
+# daily/weekly work). python:alpine and the standard library: they may run on
+# any node, arm64 included. Scripts in scripts.yaml.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: recording-watchdog
+  namespace: frigate
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: watchdog
+              image: python:3.15-alpine
+              command: ["python3", "/scripts/recording_watchdog.py"]
+              env:
+                # The Service: its endpoint is whichever node runs the
+                # hostNetwork pod, port 5000 (open on every GPU node).
+                - { name: FRIGATE_URL, value: "http://frigate.frigate.svc:5000" }
+                - { name: PUSH_URL, valueFrom: { secretKeyRef: { name: kuma-push, key: recording-push-url } } }
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts }
+          volumes:
+            - name: scripts
+              configMap:
+                name: frigate-scripts
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lowres-watchdog
+  namespace: frigate
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: watchdog
+              image: python:3.15-alpine
+              command: ["python3", "/scripts/lowres_watchdog.py"]
+              env:
+                - { name: PUSH_URL, valueFrom: { secretKeyRef: { name: kuma-push, key: lowres-push-url } } }
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts }
+                - { name: nas, mountPath: /lowres, subPath: media/lowres/ad410-avant, readOnly: true }
+          volumes:
+            - name: scripts
+              configMap:
+                name: frigate-scripts
+            - name: nas
+              persistentVolumeClaim:
+                claimName: frigate-nas

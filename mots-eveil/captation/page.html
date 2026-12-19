@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mots d'éveil</title>
+<style>
+  :root {
+    --fond: #f6f4ef; --carte: #ffffff; --texte: #1d1b18; --doux: #6b655c;
+    --ligne: #e2ddd3; --accent: #2f6f4f; --accent-texte: #ffffff;
+    --alerte: #a33a2a; --ok: #2f6f4f; --enreg: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fond: #161513; --carte: #211f1c; --texte: #ece8e0; --doux: #a39d92;
+      --ligne: #36332e; --accent: #6fbf94; --accent-texte: #10241a;
+      --alerte: #e07a68; --ok: #6fbf94; --enreg: #ff6b5b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--texte);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+  h1 { font-size: 1.3rem; margin: 8px 0; }
+  .qui { color: var(--doux); font-size: .9rem; }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; margin: 12px 0; }
+  nav button { background: transparent; color: var(--texte); border: 1px solid var(--ligne); }
+  nav button[aria-pressed="true"] { background: var(--accent); color: var(--accent-texte); border-color: var(--accent); }
+  section.carte { background: var(--carte); border: 1px solid var(--ligne); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  button { font: inherit; padding: 10px 16px; border-radius: 10px; border: 0; cursor: pointer;
+           background: var(--accent); color: var(--accent-texte); }
+  button.second { background: transparent; color: var(--texte); border: 1px solid var(--ligne); }
+  button.danger { background: var(--alerte); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  select, input, textarea { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--ligne);
+                            background: var(--fond); color: var(--texte); max-width: 100%; }
+  textarea { width: 100%; min-height: 8em; }
+  .phrase { font-size: clamp(2rem, 9vw, 3.4rem); font-weight: 700; text-align: center; margin: 12px 0 4px; }
+  .consigne { text-align: center; font-size: 1.15rem; color: var(--doux); margin-bottom: 12px; }
+  .rangee { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 8px 0; }
+  .barre { height: 10px; background: var(--ligne); border-radius: 6px; overflow: hidden; }
+  .barre > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .progres { font-size: .9rem; color: var(--doux); margin-top: 4px; text-align: center; }
+  .etat { text-align: center; font-size: 1.6rem; min-height: 2.2em; margin: 8px 0; font-weight: 600; }
+  .etat.enreg { color: var(--enreg); }
+  .vu { height: 8px; background: var(--ligne); border-radius: 4px; overflow: hidden; margin: 4px auto; max-width: 320px; }
+  .vu > div { height: 100%; background: var(--ok); width: 0; }
+  .note { font-size: .92rem; color: var(--doux); }
+  .alerte { color: var(--alerte); }
+  .bon { color: var(--ok); }
+  ul.prises { list-style: none; padding: 0; margin: 0; }
+  ul.prises li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--ligne); }
+  ul.prises li .quoi { flex: 1 1 220px; }
+  ul.prises li button { padding: 6px 10px; }
+  .cache { display: none !important; }
+  label { display: block; margin: 10px 0 4px; font-weight: 600; }
+  .revue li audio { max-width: 100%; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Mots d'éveil — enregistrement</h1>
+    <div class="qui" id="qui"></div>
+  </header>
+
+  <div class="rangee" style="justify-content:flex-start">
+    <label for="mot" style="margin:0">Mot :</label>
+    <select id="mot"></select>
+  </div>
+
+  <nav id="onglets">
+    <button data-onglet="positifs" aria-pressed="true">Le mot</button>
+    <button data-onglet="negatifs" aria-pressed="false">Phrases proches</button>
+    <button data-onglet="ambiance" aria-pressed="false">Ambiance</button>
+    <button data-onglet="mes" aria-pressed="false">Mes prises</button>
+    <button data-onglet="nouveau" aria-pressed="false" class="cache" id="onglet-nouveau">Nouveau mot</button>
+    <button data-onglet="reveils" aria-pressed="false" class="cache" id="onglet-reveils">Réveils</button>
+  </nav>
+
+  <p id="erreur" class="alerte cache"></p>
+
+  <section class="carte" id="positifs">
+    <div class="phrase" id="phrase-pos"></div>
+    <div class="consigne" id="consigne"></div>
+    <div class="barre"><div id="barre-pos"></div></div>
+    <div class="progres" id="progres-pos"></div>
+    <div class="etat" id="etat-pos"></div>
+    <div class="vu"><div id="vu-pos"></div></div>
+    <div class="rangee">
+      <label for="delai" style="margin:0">Délai avant :</label>
+      <select id="delai">
+        <option value="0">aucun</option><option value="3" selected>3 s</option>
+        <option value="5">5 s</option><option value="10">10 s</option>
+      </select>
+      <label style="margin:0;font-weight:400"><input type="checkbox" id="serie"> série de 5, mains libres (un bip avant chaque prise)</label>
+    </div>
+    <div class="rangee">
+      <button id="go-pos">Enregistrer</button>
+    </div>
+    <div id="revue-pos"></div>
+    <div class="rangee cache" id="bloc-entrainer">
+      <button id="entrainer" class="second">Entraîner ce mot</button>
+    </div>
+    <p class="note" id="etat-entrainement"></p>
+    <p class="note">Dites la phrase une fois, naturellement, après « Parle ! » (ou après le bip en série).
+      Les distances et les tons varient exprès : c'est ce qui apprend au modèle à vous entendre partout.</p>
+  </section>
+
+  <section class="carte cache" id="negatifs">
+    <div class="phrase" id="phrase-neg" style="font-size:clamp(1.6rem,7vw,2.6rem)"></div>
+    <div class="consigne">Cette phrase ne doit <strong>pas</strong> réveiller l'appareil.</div>
+    <div class="barre"><div id="barre-neg"></div></div>
+    <div class="progres" id="progres-neg"></div>
+    <div class="etat" id="etat-neg"></div>
+    <div class="vu"><div id="vu-neg"></div></div>
+    <div class="rangee">
+      <button id="go-neg">Enregistrer</button>
+      <button id="autre-neg" class="second">Autre phrase</button>
+    </div>
+    <div id="revue-neg"></div>
+  </section>
+
+  <section class="carte cache" id="ambiance">
+    <p>Laissez l'appareil sur la table pendant un repas, ou près de la télé. Il envoie un morceau
+      toutes les 30 secondes. Ce son sert à tous les mots : il apprend au modèle ce qui ne doit pas le réveiller.</p>
+    <p class="alerte">Pendant l'ambiance, ne dites pas le mot d'éveil : il serait appris comme un « non ».</p>
+    <div class="rangee">
+      <label for="lieu" style="margin:0">Où :</label>
+      <select id="lieu">
+        <option value="table">table, conversation</option><option value="tele">télé</option>
+        <option value="musique">musique</option><option value="cuisine">cuisine</option><option value="autre">autre</option>
+      </select>
+    </div>
+    <div class="etat" id="etat-amb"></div>
+    <div class="vu"><div id="vu-amb"></div></div>
+    <div class="rangee">
+      <button id="go-amb">Démarrer</button>
+    </div>
+    <p class="note" id="note-amb"></p>
+    <ul class="prises" id="detections-amb"></ul>
+  </section>
+
+  <section class="carte cache" id="mes">
+    <ul class="prises" id="liste"></ul>
+    <h2 style="font-size:1.05rem;margin-top:24px">Tout effacer</h2>
+    <p class="note">Efface toutes vos prises, tous mots confondus, et votre ambiance. Les prises de l'autre personne ne sont pas touchées.</p>
+    <div class="rangee" style="justify-content:flex-start">
+      <input id="confirmer" placeholder="tapez EFFACER" autocomplete="off">
+      <button class="danger" id="tout-effacer">Tout effacer</button>
+    </div>
+  </section>
+
+  <section class="carte cache" id="reveils">
+    <p>Les 2,5 secondes d'avant chaque réveil d'un appareil (aria), rien après. Écoutez : si ce n'était pas
+      le mot, marquez-le « faux réveil » ; il deviendra un négatif pour le prochain entraînement.
+      Un vrai réveil : ne rien faire.</p>
+    <p class="note" id="note-reveils"></p>
+    <ul class="prises" id="liste-reveils"></ul>
+  </section>
+
+  <section class="carte cache" id="nouveau">
+    <label for="n-phrase">Phrase d'éveil</label>
+    <input id="n-phrase" placeholder="ex. Bonjour Aria" style="width:100%">
+    <label for="n-variantes">Autres graphies (pour la synthèse vocale), séparées par des virgules</label>
+    <input id="n-variantes" placeholder="ex. Bonjour Arya" style="width:100%">
+    <label for="n-negatifs">Phrases proches qui ne doivent pas réveiller (une par ligne)</label>
+    <textarea id="n-negatifs"></textarea>
+    <div class="rangee" style="justify-content:flex-start">
+      <button id="n-suggerer" class="second">Suggérer</button>
+      <button id="n-creer">Créer le mot</button>
+    </div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

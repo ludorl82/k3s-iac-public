@@ -1,0 +1,24 @@
+# Offline tests for iac-gate/gate.py, the post-merge gate that REVERTS commits on
+# main. It had none; the day it reverted two innocent bumps along with the guilty
+# one (2026-11-15) is the day it got some. gate.py is stdlib only: nothing to install.
+name: iac-gate-tests
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - iac-gate/**.py
+      - .github/workflows/iac-gate-tests.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: pyflakes
+        run: |
+          pip install --quiet pyflakes==3.4.0
+          python3 -m pyflakes iac-gate
+      - name: unit tests
+        run: python3 -W error::DeprecationWarning -m unittest discover -s iac-gate -p 'test_*.py' -v

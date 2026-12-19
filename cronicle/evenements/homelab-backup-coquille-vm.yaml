@@ -1,0 +1,33 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emsjdcfy801
+title: "Homelab Backup (coquille VM)"
+category: Backups
+enabled: 1
+timing:
+  hours:
+  - 2
+  minutes:
+  - 45
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 3600
+max_children: 0
+retries: 0
+notes: |-
+  Nightly homelab backup from the coquille VM to S3.
+
+  Runs on coquille over an SSH forced-command key (/keys/backup-coquille).
+  Alerts: Kuma push monitor 56 "Homelab Backup (coquille VM)".
+  Runbook: net-cfgs/credentials.md.
+
+  coquille is the Pi4 hosting the console container -- 2GB RAM and a 57G USB
+  stick, so it is the one backup host that can genuinely run out of room.
+params:
+  script: |
+    #!/bin/sh
+    ssh -i /keys/backup-coquille/id_ed25519 -o UserKnownHostsFile=/keys/known_hosts -o StrictHostKeyChecking=yes ludorl82@coquille.lab.example
+  annotate: 1
+  json: 0

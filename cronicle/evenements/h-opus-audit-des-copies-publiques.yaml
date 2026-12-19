@@ -1,0 +1,41 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emxjf0zky0j
+title: "H — Opus : audit des copies publiques"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  weekdays:
+  - 0
+  hours:
+  - 10
+  minutes:
+  - 0
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 7200
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Dimanche 10:00 (créé 2026-12-11). claude -p --model opus, lecture seule (Read, Grep, Glob, aucun MCP) : relit les diffs publiés dans la semaine par « Copies publiques (nuit, qwen4) » et ROUGE si quelque chose de privé est sorti ; tranche les refus de qwen4 (fausse alerte -> acceptes.json, la publication repart seule).
+  nixos-iac scripts/public-copies-audit.sh. Secret cronicle-ssh-audit-publication. Kuma push 92. Rapports : ~/.local/state/publication-nuit/audits/ sur la console.
+params:
+  script: |
+    #!/bin/sh
+    # Opus : audit des copies publiques
+    # Runs nixos-iac scripts/public-copies-audit.sh ON COQUILLE (console container,
+    # port 2222) via a dedicated forced-command key -- the client command below is
+    # ignored, the key decides what runs (run-from-cp-1.sh fetches cp-1 first).
+    # Host key pinned from /keys/known_hosts (the [coquille.lab.example]:2222 entry).
+    set -u
+    OUT=$(ssh -i /keys/audit-publication/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

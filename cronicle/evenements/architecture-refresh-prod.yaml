@@ -1,0 +1,63 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emsm08mqy02
+title: "Architecture Refresh (prod)"
+category: "Diagram pipeline"
+enabled: 1
+timing: false
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 3600
+chain: ""
+chain_error: ""
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  NO TIMING. Chained off « B — Dessin de l'architecture du site » (since
+  2026-12-12; Nightly Diagram Sync before it was split into A, B, C, D); takes
+  ~1-2 min.
+  here, ~30 min before 06:00.
+
+  Dispatches labodeludo.dev's architecture.yml on main and waits with
+  `gh run watch --exit-status`. That workflow re-derives the live architecture
+  page from the four public snapshots and re-stamps the freshness seal.
+
+  Runs ~/scripts/arch-refresh.sh on coquille (console container, port 2222) via a
+  forced-command key (/keys/arch-refresh).
+  Alerts: Kuma push monitor 58 "architecture-nightly".
+  Runbook: memory live-architecture-topology-pipeline.
+
+  Merges to main on labodeludo.dev ALSO re-derive and re-seal, deliberately --
+  without that, a content merge republishes a stale badge over the fresh one.
+
+  --- how the chain works (2026-08-09) ---
+  Each event sets BOTH chain and chain_error to the next one, so the chain
+  advances whatever the outcome. That is deliberate: stopping on a red drift
+  check would freeze the prod freshness badge on exactly the morning it needs to
+  show "drift". Each job still alarms on its own Kuma monitor.
+  Cronicle does NOT chain an ABORTED job (neither chain nor chain_error fires on
+  abort_reason) -- so a timeout breaks the chain silently from that point on.
+  Timeouts are generous (30 min / 1 h / 2 h / 1 h) and every downstream job has an
+  absence-shaped Kuma monitor, which is what would catch it.
+  To re-run the whole chain by hand, run IaC Drift Checks -- not the individual
+  events.
+params:
+  script: |
+    #!/bin/sh
+    # Architecture Refresh (prod)
+    # Runs ~/scripts/arch-refresh.sh ON COQUILLE (console container, port 2222) via a
+    # dedicated forced-command key -- the client command below is ignored, the
+    # key decides what runs. Host key pinned from /keys/known_hosts (the
+    # [coquille.lab.example]:2222 entry, added 2026-08-09).
+    set -u
+    OUT=$(ssh -i /keys/arch-refresh/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

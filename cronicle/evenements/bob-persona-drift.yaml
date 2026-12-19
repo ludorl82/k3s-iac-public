@@ -1,0 +1,48 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emu4uoa6t08
+title: "Bob persona drift"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 5
+  minutes:
+  - 40
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 900
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Daily 05:40, after the morning chain (created 2026-09-16). Not chained: it reads prod, it does not feed it.
+
+  Is the Bob that runs the Bob that is written? Bob is described in ONE file, labodeludo.dev src/data/bob-persona.md. Two copies live outside the repo and nothing in the deploy path notices when they stop matching: Home Assistant's voice prompt (a render of the Voix section, installed by scripts/voice/apply-voice-prompt.sh --apply) and the persona fingerprint prod publishes in /bob-grounding.json (Chat section, read by the chat Worker). This job clones labodeludo.dev MAIN on the console and runs scripts/voice/check-bob-drift.sh: `voice` compares HA to the render over ssh automatron, `chat` compares the prod fingerprint to the checkout.
+
+  Exit 1 = drift (red + Kuma down). Exit 2 = could not compare (clone or ssh failed): red here, NO push, so a flaky night shows as a missing beat rather than a false alarm.
+  Fix for voice drift: from the console, in a labodeludo.dev checkout of main, scripts/voice/apply-voice-prompt.sh --apply (stops/starts HA). Fix for chat drift: prod is behind main -- rerun deploy.yml or check the last prod deploy.
+
+  Runs nixos-iac scripts/bob-persona-drift.sh on coquille (console container, port 2222) via forced-command key /keys/bob-drift (Secret cronicle-ssh-bob-drift; public half in nixos-iac hosts/coquille/configuration.nix).
+  Alerts: Kuma push monitor 76 "Bob persona drift (voix HA + site)", pushed by the script; push URL in the console's ~/.config/kuma-bob-drift-push.
+  Runbook: nixos-iac scripts/bob-persona-drift.sh header, net-cfgs/credentials.md (Cronicle section).
+params:
+  script: |
+    #!/bin/sh
+    # Bob persona drift
+    # Runs nixos-iac scripts/bob-persona-drift.sh ON COQUILLE (console container,
+    # port 2222) via a dedicated forced-command key -- the client command below is
+    # ignored, the key decides what runs (run-from-cp-1.sh fetches cp-1 first).
+    # Host key pinned from /keys/known_hosts (the [coquille.lab.example]:2222 entry).
+    set -u
+    OUT=$(ssh -i /keys/bob-drift/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 1
+  json: 0
+queue: 0

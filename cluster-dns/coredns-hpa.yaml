@@ -1,0 +1,41 @@
+# Two CoreDNS replicas, on two different nodes.
+#
+# k3s ships CoreDNS with one replica. On 2026-10-20 the weekly run rebooted
+# luna, the node that replica sat on, and for a minute or two no pod in the
+# cluster could resolve anything: the 12:30 deadman-heartbeat and iac-gate
+# pods on bob failed on DNS ("Could not connect to the endpoint URL"), the
+# rolling-reboot gate saw them, blamed the next host (worker4) and stopped
+# the run with four kernels still pending.
+#
+# WHY AN HPA AND NOT `replicas: 2` OR `kubectl scale`. The Deployment belongs
+# to k3s: its deploy controller reapplies
+# /var/lib/rancher/k3s/server/manifests/coredns.yaml on every server start
+# (see coredns-custom-configmap.yaml for what that did to the Corefile). That
+# manifest does not set spec.replicas, so whoever writes the field keeps it —
+# but a `kubectl scale` lives nowhere in git, and owning the Deployment here
+# would fight k3s. An HPA is a separate object Argo owns outright, and the
+# autoscaler is the one writing replicas. min = max = 2: it never scales on
+# load, it only holds the count.
+#
+# The spread comes from k3s's own manifest: topologySpreadConstraints on
+# kubernetes.io/hostname, maxSkew 1, DoNotSchedule — two replicas never share
+# a node. CPU target is required by the API and irrelevant at min = max.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: coredns
+  namespace: kube-system
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: coredns
+  minReplicas: 2
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 80

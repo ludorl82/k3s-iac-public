@@ -1,0 +1,29 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emrw66gnj4h
+title: "IPv6 PD Watchdog (router)"
+category: "Runs elsewhere"
+enabled: 0
+timing: false
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 0
+max_children: 0
+notes: |-
+  PLACEHOLDER -- does not run from Cronicle. Inventory only.
+
+  Actually runs: pfSense root crontab, */10 * * * *
+    /root/scripts/ipv6_pd_watchdog.sh
+  Alerts: Kuma push monitor 2 "IPv6 PD watchdog (router)" (pushes on every
+  run, so absence is the alarm).
+  Background: memory coquille-ipv6-pd-outage.
+
+  Do NOT enable without removing the pfSense crontab line first.
+params:
+  script: |-
+    #!/bin/sh
+    echo "Placeholder only -- actual schedule: */10 * * * * root /root/scripts/ipv6_pd_watchdog.sh (pfSense root crontab)"
+  annotate: 1
+  json: 0

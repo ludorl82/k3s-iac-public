@@ -1,0 +1,88 @@
+# Statistiques de visite de tu.tools.example, lues dans les analyses que Cloudflare tient DÉJÀ
+# côté serveur (API GraphQL Analytics). Rien n'est ajouté au site : ni script, ni témoin, ni
+# ressource externe, la promesse « sans compte, sans pistage » reste intacte. Le job ne garde
+# aucun visiteur : il lit des compteurs par page.
+#
+# Pourquoi un job : Cloudflare ne garde le détail PAR PAGE (httpRequestsAdaptiveGroups) qu'environ
+# un jour sur ce forfait. Chaque nuit, ce job en fait un résumé d'une ligne JSON dans son journal ;
+# Loki (namespace visites-outils) garde l'historique.
+#
+# SUSPENDU : Kubernetes ne le lance jamais seul. Cronicle le déclenche (événement « Visites
+# tu.tools.example », DÉSACTIVÉ tant que Ludo n'a pas décidé), voir README.md.
+#
+# Secret à créer à la main avant le premier lancement : cloudflare-analytics-token (clé : token),
+# un jeton Cloudflare DÉDIÉ (KeePass « Cloudflare Analytics Token »), en lecture seule : Zone > Analytics > Read, limité à la zone
+# tools.example. Pas le « Cloudflare General Token » (un jeton par service).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: visites-outils
+  namespace: visites-outils
+spec:
+  suspend: true
+  schedule: "40 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: visites
+              image: alpine:3.24
+              command:
+                - sh
+                - -c
+                - |
+                  set -euo pipefail
+                  apk add --no-cache curl jq > /dev/null
+
+                  ZONE=00000000000000000000000000000003   # tools.example
+                  HOTE=tu.tools.example
+                  DEBUT=$(date -u -d @$(( $(date +%s) - 86400 )) +%Y-%m-%dT%H:%M:%SZ)   # busybox : pas de « 24 hours ago »
+                  JOUR=$(date -u +%F)
+
+                  # Pages servies (HTML, 200) à tu.tools.example, par agent utilisateur : c'est ce
+                  # qui permet de séparer robots et visiteurs. Les 301 (autres noms, http→https),
+                  # robots.txt, favicon et le serveur MCP (réponses JSON, pas HTML) ne sont pas des visites.
+                  REQUETE=$(jq -nc --arg z "$ZONE" --arg d "$DEBUT" --arg h "$HOTE" '{query:
+                    "{viewer{zones(filter:{zoneTag:\"\($z)\"}){httpRequestsAdaptiveGroups(limit:10000,filter:{datetime_gt:\"\($d)\",requestSource:\"eyeball\",edgeResponseStatus:200,clientRequestHTTPHost:\"\($h)\",edgeResponseContentTypeName:\"html\"}){count dimensions{clientRequestPath userAgent verifiedBotCategory}}}}}"}')
+
+                  REP=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H 'Content-Type: application/json' \
+                    --data "$REQUETE" https://api.cloudflare.com/client/v4/graphql)
+                  if [ "$(echo "$REP" | jq '.errors | length')" != "0" ]; then
+                    echo "Erreur GraphQL : $(echo "$REP" | jq -c .errors)" >&2
+                    exit 1
+                  fi
+
+                  # Robot = robot vérifié par Cloudflare, OU agent vide, OU agent qui se dit robot /
+                  # outil (curl, python, headless...). Heuristique : un robot qui se déguise en
+                  # Chrome est compté parmi les « humains probables ». Les chiffres sont des
+                  # ordres de grandeur, pas une vérité.
+                  echo "$REP" | jq -c --arg jour "$JOUR" --arg hote "$HOTE" '
+                    def robot: (.dimensions.verifiedBotCategory != "")
+                      or (.dimensions.userAgent == "")
+                      or (.dimensions.userAgent | test("bot|crawl|spider|slurp|scrape|curl|wget|python|java/|go-http|okhttp|headless|monitor|preview|fetch|http-client|httpx|axios|libwww|node-|apache|scanner|uptime|check"; "i"));
+                    .data.viewer.zones[0].httpRequestsAdaptiveGroups as $g
+                    | {jour: $jour, hote: $hote, fenetre: "24 h glissantes",
+                       tronque: (($g | length) >= 10000),
+                       humains_probables: ([$g[] | select(robot | not) | .count] | add // 0),
+                       robots: ([$g[] | select(robot) | .count] | add // 0),
+                       pages: ([$g[] | {page: .dimensions.clientRequestPath, robot: robot, n: .count}]
+                         | group_by(.page)
+                         | map({page: .[0].page,
+                                humains_probables: ([.[] | select(.robot | not) | .n] | add // 0),
+                                robots: ([.[] | select(.robot) | .n] | add // 0)})
+                         | sort_by(-.humains_probables, -.robots) | .[:15])}' | tee /tmp/visites.json
+
+                  # Lecture humaine, pour le journal Cronicle.
+                  echo
+                  jq -r '"Visites \(.hote), \(.fenetre) : \(.humains_probables) humains probables, \(.robots) robots" ,
+                         (.pages[] | "  \(.humains_probables|tostring|.[0:6]) humains  \(.robots) robots  \(.page)")' /tmp/visites.json
+              env:
+                - name: CF_TOKEN
+                  valueFrom: { secretKeyRef: { name: cloudflare-analytics-token, key: token } }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 128Mi }

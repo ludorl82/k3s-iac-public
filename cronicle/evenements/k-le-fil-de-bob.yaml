@@ -1,0 +1,41 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emxfilbob01
+title: "K — Le fil de Bob"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  weekdays:
+  - 2
+  hours:
+  - 6
+  minutes:
+  - 45
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 7200
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Mardi 06:45 (créé 2026-12-12 ; avant : tâche planifiée de l'appli, dans le nuage). Le digest hebdo de labodeludo.dev : claude -p --model opus sans shell (lire, éditer, web, sous-agents, aucun MCP). Le script prépare le contexte (banc, flake.lock, Renovate), garde le seul fichier du digest, lance les gardes du site et ouvre la PR vers dev (brouillon si une garde échoue). Jamais de fusion.
+  nixos-iac scripts/bob-thread.sh. Secret cronicle-ssh-fil-de-bob. Kuma push 94.
+params:
+  script: |
+    #!/bin/sh
+    # K — Le fil de Bob
+    # Runs nixos-iac scripts/bob-thread.sh ON COQUILLE (console container,
+    # port 2222) via a dedicated forced-command key -- the client command below is
+    # ignored, the key decides what runs (run-from-cp-1.sh fetches cp-1 first).
+    # Host key pinned from /keys/known_hosts (the [coquille.lab.example]:2222 entry).
+    set -u
+    OUT=$(ssh -i /keys/fil-de-bob/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

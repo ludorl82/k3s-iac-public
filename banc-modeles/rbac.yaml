@@ -1,0 +1,40 @@
+# The orchestrator (banc-veille) creates the bench Jobs itself, one per
+# measurement, because each one names a different image (the Ollama or
+# llama.cpp version under test) — `kubectl create job --from` cannot. So its
+# ServiceAccount may create and read Jobs and their pod logs, in this
+# namespace only. No secrets, no exec.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: banc-veille
+  namespace: banc-modeles
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: banc-veille
+  namespace: banc-modeles
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: banc-veille
+  namespace: banc-modeles
+subjects:
+  - kind: ServiceAccount
+    name: banc-veille
+    namespace: banc-modeles
+roleRef:
+  kind: Role
+  name: banc-veille
+  apiGroup: rbac.authorization.k8s.io

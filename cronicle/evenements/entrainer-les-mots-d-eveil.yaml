@@ -1,0 +1,45 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emw18oh7h79
+title: "Entraîner les mots d'éveil"
+category: Maintenance
+enabled: 1
+timing:
+  hours:
+  - 23
+  minutes:
+  - 0
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 54000
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Entraîneur des mots d'éveil de la maison (k3s-iac mots-eveil/, README section 2).
+
+  Lance le CronJob suspendu mots-eveil-entrainer (namespace mots-eveil). Il ne fait que les mots demandés par le bouton « Entraîner ce mot » de https://eveil.pub.example.com (mots/<mot>/demande.json) : sans demande, fini en quelques secondes.
+  Avec une demande : attend que les 3 cartes de bob soient au repos 5 min, le 27B chargé, hors de la fenêtre du banc (03:15–06:30), puis une carte, ~1 à 3 h. Jamais d'arrêt d'Ollama.
+  Résultat : modeles/<mot>/<version>/rapport.md sur le PVC, et mots/<mot>/dernier.json (la page le montre). Rien n'est installé sur les Voice PE.
+  Droits : cronicle/rbac.yaml (k3s-iac#218). Tâche t20261102-154313-jy0e.
+params:
+  script: |
+    #!/bin/sh
+    # Lance l'entraîneur. Sans mot demandé (bouton « Entraîner ce mot »), il sort
+    # en quelques secondes. Sinon : attente du GPU de bob, puis ~1 à 3 h.
+    set -e
+    NS=mots-eveil
+    JOB=mots-eveil-entrainer-$(date +%Y%m%d%H%M)
+    kubectl create job "$JOB" --from=cronjob/mots-eveil-entrainer -n $NS
+    for i in $(seq 1 10400); do
+      S=$(kubectl get job "$JOB" -n $NS -o jsonpath='{.status.succeeded}{.status.failed}')
+      [ -n "$S" ] && break
+      sleep 5
+    done
+    kubectl logs job/"$JOB" -n $NS --tail=400 || true
+    [ "$(kubectl get job "$JOB" -n $NS -o jsonpath='{.status.succeeded}')" = "1" ]
+  annotate: 1
+  json: 0
+multiplex: 0

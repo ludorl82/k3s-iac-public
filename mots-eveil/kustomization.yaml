@@ -1,0 +1,35 @@
+# Kustomize pour que server.py, la page et ses scripts soient de vrais
+# fichiers (comme cinema-mcp). Le nom généré garde son suffixe : un changement
+# de fichier renomme la ConfigMap et relance le Deployment. L'ancienne reste
+# (l'app ne fait pas de prune) ; IgnoreExtraneous la garde hors de OutOfSync.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: mots-eveil
+
+resources:
+  - namespace.yaml
+  - stockage.yaml
+  - captation.yaml
+  - entraineur.yaml
+  - repas.yaml
+
+configMapGenerator:
+  - name: captation
+    files:
+      - captation/server.py
+      - captation/page.html
+      - captation/app.js
+      - captation/capteur.js
+      - captation/requirements.txt
+  - name: entraineur
+    files:
+      - entraineur/entrainer.py
+      - entraineur/requirements.txt
+  - name: repas
+    files:
+      - repas/recepteur.py
+
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/compare-options: IgnoreExtraneous

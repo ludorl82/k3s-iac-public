@@ -1,0 +1,48 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emvu7iixn3o
+title: "Banc d'essai des modèles"
+category: Maintenance
+enabled: 1
+timing:
+  hours:
+  - 0
+  minutes:
+  - 0
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 3600
+catch_up: 0
+max_children: 1
+notes: |-
+  Banc d'essai des modèles sur les 3 RTX 3060 de bob.
+
+  Lance le CronJob suspendu banc-veille (namespace banc-modeles), attend, journalise, supprime le Job.
+  Rien de neuf (Ollama, llama.cpp, catalogue, Hugging Face) = fin en quelques secondes, bob pas touché.
+  Sinon : téléchargements sans GPU, puis PAUSE de l'Ollama de bob (chat du site + repli HA coupés,
+  au plus 80 min), mesures, reprise. Filet : minuteur de 2 h sur bob (banc-ollama-filet) qui relance Ollama.
+
+  catch_up 0 exprès : une nuit manquée n'est pas rattrapée de jour (couperait le chat en journée).
+  Rouge = une mesure en « echec » ou un problème du banc ; « ne_rentre_pas » / « trop_gros » sont des résultats.
+  Alerte : Kuma 87 « banc-modeles » (push, 26 h) ; un battement par nuit, même sans rien de neuf.
+  Résultats : s3://banc-modeles-example-com (index.json, resultats/, etat.json).
+  Manifestes : k3s-iac banc-modeles/ (README) ; bob : nixos-iac hosts/bob (banc-ctl). Créé le 2026-10-29.
+params:
+  script: |-
+    #!/bin/sh
+    set -e
+    JOB=banc-$(date +%s)
+    kubectl create job "$JOB" --from=cronjob/banc-veille -n banc-modeles
+    for i in $(seq 1 1170); do
+      STATUS=$(kubectl get job "$JOB" -n banc-modeles -o jsonpath='{.status.succeeded}{.status.failed}')
+      [ -n "$STATUS" ] && break
+      sleep 10
+    done
+    kubectl logs job/"$JOB" -n banc-modeles || true
+    SUCCEEDED=$(kubectl get job "$JOB" -n banc-modeles -o jsonpath='{.status.succeeded}')
+    kubectl delete job "$JOB" -n banc-modeles --ignore-not-found
+    [ "$SUCCEEDED" = "1" ]
+  annotate: 1
+  json: 0

@@ -1,0 +1,41 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emxlettra01
+title: "A — Réconciliation de current-state.md"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 2
+  minutes:
+  - 50
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 23400
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Quotidien 02:50 (créé 2026-12-12 : la chaîne « Nightly Diagram Sync » coupée en quatre lettres indépendantes, relançables chacune seule). qwen4 sur bob (avec les tableaux, sans modèle, d'abord) réconcilie labo current-state.md avec les dépôts, disposition physique comprise (physical-layout.md en est une section depuis le 2026-12-12 ; C retirée) ; le pilote commite le seul fichier. Sautée si la vérification de dérive est rouge. Le rappel hebdomadaire va avec elle.
+  Une lettre à la fois sur bob : lancée pendant une autre, elle attend son tour (au plus 300 min, d'où le délai de 6 h 30). Deux passages par nuit depuis le 2026-12-12 : A à 04:45, puis B (avec D) à 05:00.
+  nixos-iac scripts/docs-and-drawings.sh --letters A (scripts/night/README.md). Secret cronicle-ssh-nuit-a. Kuma push 57.
+params:
+  script: |
+    #!/bin/sh
+    # A — Réconciliation de current-state.md
+    # Runs nixos-iac scripts/docs-and-drawings.sh --letters A ON COQUILLE
+    # (console container, port 2222) via a dedicated forced-command key -- the
+    # client command below is ignored, the key decides what runs, letter
+    # included (run-from-cp-1.sh fetches cp-1 first).
+    # Host key pinned from /keys/known_hosts (the [coquille.lab.example]:2222 entry).
+    set -u
+    OUT=$(ssh -i /keys/nuit-a/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

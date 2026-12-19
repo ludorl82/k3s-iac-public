@@ -1,0 +1,26 @@
+# pyflakes on Bob's LiveKit agent (Ludo's ask, 2026-11-02). #210 merged an
+# undefined name (rtc) that crashed every aria job at definition time; the
+# pod stayed Running and the worker registered, so nothing else saw it.
+# pyflakes reads the file without importing it: no livekit deps needed.
+name: pyflakes
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - bob-livekit/**.py
+      - mots-eveil/**.py
+      - .github/workflows/pyflakes.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: pyflakes bob-livekit/agent.py
+        run: |
+          pip install --quiet pyflakes==3.4.0
+          python3 -m pyflakes bob-livekit/agent.py
+      - name: pyflakes mots-eveil
+        run: python3 -m pyflakes mots-eveil

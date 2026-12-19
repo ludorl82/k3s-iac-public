@@ -1,0 +1,29 @@
+# Home Assistant's Let's Encrypt certificate and the CronJob that carries it
+# to automatron (automatron-cert/, 2026-10-31). Needs cert-manager's CRDs,
+# hence SkipDryRunOnMissingResource and the retries, as for tls.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: automatron-cert
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:ludorl82/k3s-iac.git
+    targetRevision: main
+    path: automatron-cert
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: automatron-cert
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: false
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

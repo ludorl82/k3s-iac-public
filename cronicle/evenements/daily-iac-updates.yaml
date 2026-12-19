@@ -1,0 +1,44 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: ems8gkajf03
+title: "Daily IaC updates"
+category: Maintenance
+enabled: 1
+timing:
+  hours:
+  - 6
+  minutes:
+  - 0
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 3600
+catch_up: 0
+max_children: 0
+retries: 0
+notes: |-
+  Daily 06:00 (was weekly Sundays until 2026-09-16). Runs nixos-iac scripts/weekly-iac-updates.sh on coquille via run-from-cp-1.sh (forced-command key /keys/iac-updates).
+
+  Two halves:
+  - nixos-iac flake.lock PR via nix on bob -- SUNDAYS ONLY (weekday check inside the script). Stops at the PR until the comin testing-branch canary exists.
+  - k3s-iac Renovate: one PR per image, AUTOMERGED by Renovate after each tier's release age (k3s-iac renovate.json). Daily because Renovate merges at most one PR per run and never the one it just opened; the runner loops up to 8 passes. Nobody merges by hand any more.
+
+  What tests a merge: the k3s-iac iac-gate CronJob (every 10 min, in-cluster) reverts a Renovate commit that leaves an Argo app or a Kuma monitor red 15 min after landing, blocks the tag 30 days, pages ntfy. Kuma monitor 75 'iac-gate' fires on absence.
+
+  No Kuma monitor on this event -- an unopened PR is visible in GitHub, not an outage.
+  Runbook: k3s-iac README 'renovate.json + iac-gate/'.
+params:
+  script: |
+    #!/bin/sh
+    # Weekly IaC update PRs: runs ~/scripts/weekly-iac-updates.sh ON COQUILLE
+    # (console container, port 2222) via a dedicated forced-command key.
+    # The remote script opens/refreshes PRs (nixos-iac flake.lock via nix on bob,
+    # k3s-iac image tags via self-hosted Renovate) and never touches main.
+    set -u
+    OUT=$(ssh -i /keys/iac-updates/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/iacu_kh ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 1
+  json: 0

@@ -1,0 +1,48 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emv52bg5m27
+title: "I — Console instantané"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 23
+  minutes:
+  - 0
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 3600
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Daily 23:00 (created 2026-10-12). Not chained.
+
+  Publishes the sanitized public snapshot of the console's tmux session « claude » that the top of labodeludo.dev/casts/ shows: every window and its conversation (prompts, replies, one line per tool call, never tool output). The job clones labodeludo.dev MAIN on the console and runs scripts/console/instantane.mjs with the private config read from net-cfgs origin/cp-1 (console-instantane.txt, public-denylist.txt): private replacements, allowlist.redact, allowlist + denylist per passage, then review by qwen38-27b on bob. A flagged passage is removed, never rewritten; a window is held back whole only past a quarter removed.
+
+  Fail closed: any error before the upload (clone, net-cfgs, model unreachable, unreadable JSON, S3) uploads nothing -- yesterday's snapshot stays up -- red here and Kuma down. After the upload it reads the file back from the public site and compares the generated stamp.
+
+  Runs nixos-iac scripts/console-snapshot.sh on coquille (console container, port 2222) via forced-command key /keys/console-instantane (Secret cronicle-ssh-console-instantane; public half in nixos-iac hosts/coquille/configuration.nix).
+  Alerts: Kuma push monitor 83 "Console instantané (labodeludo.dev/casts)", 90000 s, fires on absence; push URL in the console's ~/.config/kuma-console-instantane-push.
+  Detailed report (which guard removed what): the job log on the console, ~/.local/state/jobs/console-instantane/. Never public.
+  Runbook: nixos-iac scripts/console-snapshot.sh header; labodeludo.dev scripts/console/instantane.mjs header.
+params:
+  script: |
+    #!/bin/sh
+    # Console instantané
+    # Runs nixos-iac scripts/console-snapshot.sh ON COQUILLE (console container,
+    # port 2222) via a dedicated forced-command key -- the client command below is
+    # ignored, the key decides what runs (run-from-cp-1.sh fetches cp-1 first).
+    # Host key pinned from /keys/known_hosts (the [coquille.lab.example]:2222 entry).
+    set -u
+    OUT=$(ssh -i /keys/console-instantane/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 1
+  json: 0
+queue: 0

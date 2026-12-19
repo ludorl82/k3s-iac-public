@@ -1,0 +1,66 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emsm08ma501
+title: "IaC Drift Checks (aws + cloudflare)"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 2
+  minutes:
+  - 35
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 1800
+chain: ems199qyu01
+chain_error: ems199qyu01
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  1 of 4 -- THE ONLY SCHEDULED EVENT IN THIS CHAIN. Runs 02:35 daily; the other
+  three are triggered by it, not by a clock (chained 2026-08-09). Whole chain
+  finishes ~02:40 (drift checks and Architecture Refresh, measured 2026-12-15).
+
+  Dispatches the aws-iac and cloudflare-iac drift.yml workflows on branch MASTER
+  (not main) and waits for both with `gh run watch --exit-status` -- a bare
+  `gh workflow run` returns as soon as GitHub accepts it, which would make this
+  event green regardless of the workflow's outcome.
+
+  Runs ~/scripts/dispatch-drift-checks.sh on coquille (console container, port
+  2222) via a forced-command key (/keys/drift-dispatch). The script takes no
+  arguments on purpose: a leaked key can only ever run this one script.
+  Alerts: Kuma push monitors 40 "aws-iac drift" and 43 "cloudflare-iac drift",
+  pushed by the workflows themselves.
+  Runbook: net-cfgs/credentials.md (Cronicle section).
+
+  --- how the chain works (2026-08-09) ---
+  Each event sets BOTH chain and chain_error to the next one, so the chain
+  advances whatever the outcome. That is deliberate: stopping on a red drift
+  check would freeze the prod freshness badge on exactly the morning it needs to
+  show "drift". Each job still alarms on its own Kuma monitor.
+  Cronicle does NOT chain an ABORTED job (neither chain nor chain_error fires on
+  abort_reason) -- so a timeout breaks the chain silently from that point on.
+  Timeouts are generous (30 min / 1 h / 2 h / 1 h) and every downstream job has an
+  absence-shaped Kuma monitor, which is what would catch it.
+  To re-run the whole chain by hand, run IaC Drift Checks -- not the individual
+  events.
+params:
+  script: |
+    #!/bin/sh
+    # IaC Drift Checks (aws + cloudflare)
+    # Runs ~/scripts/dispatch-drift-checks.sh ON COQUILLE (console container, port 2222) via a
+    # dedicated forced-command key -- the client command below is ignored, the
+    # key decides what runs. Host key pinned from /keys/known_hosts (the
+    # [coquille.lab.example]:2222 entry, added 2026-08-09).
+    set -u
+    OUT=$(ssh -i /keys/drift-dispatch/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

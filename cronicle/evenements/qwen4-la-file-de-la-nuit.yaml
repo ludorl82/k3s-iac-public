@@ -1,0 +1,37 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emxetuhkl01
+title: "qwen4 : la file de la nuit"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 5
+  minutes:
+  - 15
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 10800
+catch_up: 0
+max_children: 1
+retries: 0
+notes: "Daily 05:15 (08:00 until 2026-12-15, moved so the whole night ends by 07:00; created 2026-12-08, Ludo: autonomous, Cronicle, push direct). Since 2026-12-12 (nixos-iac#408): qwen4 on bob WITH reasoning, through OpenCode (read/grep/glob/edit only, no shell, no network, never asks); before: claude -p --model opus. Trims labo/nuit/incertitudes.md (40 entries max) and pushes straight to labo cp-1. Waits up to 60 min for the night's lease on bob, so it starts right after B+D (timeout 3 h = 60 min of wait + 100 min of session + margin). Runs nixos-iac scripts/night-queue.sh on the console via a forced-command key. Kuma push monitor 90 (absence, 25 h)."
+params:
+  script: |
+    #!/bin/sh
+    # Opus : la file de la nuit
+    # Runs nixos-iac scripts/night-queue.sh ON COQUILLE (console container,
+    # port 2222) via a dedicated forced-command key -- the client command below is
+    # ignored, the key decides what runs (run-from-cp-1.sh fetches cp-1 first).
+    # Host key pinned from /keys/known_hosts (the [coquille.lab.example]:2222 entry).
+    set -u
+    OUT=$(ssh -i /keys/opus-file/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

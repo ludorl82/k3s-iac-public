@@ -1,0 +1,42 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emwfh23do3p
+title: "Visites tu.tools.example"
+category: Maintenance
+enabled: 1
+timing:
+  hours:
+  - 3
+  minutes:
+  - 40
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 600
+catch_up: 0
+max_children: 1
+notes: |-
+  Statistiques de visite de tu.tools.example (analyses Cloudflare, rien dans le site).
+
+  Déclenche le CronJob SUSPENDU visites-outils (namespace visites-outils), attend, imprime son journal
+  (une ligne JSON + top 15 des pages, humains probables / robots), puis supprime le Job.
+  Le détail par page n'est gardé qu'environ un jour par Cloudflare : le journal (Loki) est l'historique.
+  Jeton : KeePass « Cloudflare Analytics Token » (secret cloudflare-analytics-token). Manifestes : k3s-iac, visites-outils/ (PR 264, 265).
+params:
+  script: |-
+    #!/bin/sh
+    set -e
+    JOB=visites-outils-$(date +%s)
+    kubectl create job "$JOB" --from=cronjob/visites-outils -n visites-outils
+    for i in $(seq 1 60); do
+      STATUS=$(kubectl get job "$JOB" -n visites-outils -o jsonpath='{.status.succeeded}{.status.failed}')
+      [ -n "$STATUS" ] && break
+      sleep 5
+    done
+    kubectl logs job/"$JOB" -n visites-outils || true
+    SUCCEEDED=$(kubectl get job "$JOB" -n visites-outils -o jsonpath='{.status.succeeded}')
+    kubectl delete job "$JOB" -n visites-outils --ignore-not-found
+    [ "$SUCCEEDED" = "1" ]
+  annotate: 1
+  json: 0

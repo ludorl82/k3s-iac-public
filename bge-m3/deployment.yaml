@@ -1,0 +1,145 @@
+# bge-m3 : les plongements (embeddings) de la recherche du site, d'articles-mcp
+# et de l'index des articles, servis par llama.cpp sur la RTX 3050 de vega.
+#
+# Pourquoi ici et plus dans l'Ollama de bob (2026-12-10, Ludo : « on peut
+# déplacer bge-m3 sur un autre serveur, pas bob ni luna ») : qwen4 à 256k
+# prend les trois 3060 de bob (34,4 Go mesurés, ~1 Go libre par carte), il ne
+# reste plus de place pour bge-m3 à côté. vega a sa 3050 6 Go vide et est
+# étiquetée gpu=nvidia ; bge-m3 y prend ~1,5 Go.
+#
+# LES MÊMES OCTETS qu'avant : gpustack/bge-m3-GGUF bge-m3-FP16.gguf a le
+# sha256 du blob qu'Ollama servait sur bob (daec91ff…). Mesuré le 2026-12-10,
+# Ollama /api/embed contre llama-server /v1/embeddings, même fichier :
+# cosinus 0,99997 à 1,0, vecteurs normés. L'index existant reste valide, rien
+# à recalculer.
+#
+# API : OpenAI, POST /v1/embeddings {"model":"bge-m3","input":[...]} ->
+# data[].embedding (plus de /api/embed : ce n'est pas Ollama).
+#   - dans le cluster : http://bge-m3.bge-m3.svc/v1/embeddings
+#   - réseau local    : https://embed.lab.example/v1/embeddings (pfsense-iac
+#                       data/dns.yaml -> ingress k3s, certificat *.lab.example)
+#   - Worker du site  : https://ollama.pub.example.com/v1/embeddings, que le
+#                       tunnel envoie ici (cloudflare-iac tunnels.tf)
+#
+# Le modèle (1,16 Go) est téléchargé une fois dans /var/lib/bge-m3 de vega
+# par l'initContainer, vérifié par sha256 ; une réinstallation de vega le
+# retélécharge.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bge-m3
+  namespace: bge-m3
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # une seule carte : l'ancien pod libère la VRAM d'abord
+  selector:
+    matchLabels:
+      app: bge-m3
+  template:
+    metadata:
+      labels:
+        app: bge-m3
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: vega
+      # nvidia-cdi : seule variante qui monte le pilote sur NixOS (frigate/runtimeclass.yaml).
+      runtimeClassName: nvidia-cdi
+      automountServiceAccountToken: false
+      initContainers:
+        - name: modele
+          image: ghcr.io/ggml-org/llama.cpp:server-cuda12-b13119
+          command:
+            - bash
+            - -c
+            - |
+              set -euo pipefail
+              f=/models/bge-m3-FP16.gguf
+              sum=daec91ffb5dd0c27411bd71f29932917c49cf529a641d0168496c3a501e3062c
+              if [ -f "$f" ] && echo "$sum  $f" | sha256sum -c --quiet; then
+                echo "modèle déjà là"; exit 0
+              fi
+              curl -fSL --retry 5 -C - -o "$f.part" \
+                https://huggingface.co/gpustack/bge-m3-GGUF/resolve/main/bge-m3-FP16.gguf
+              echo "$sum  $f.part" | sha256sum -c
+              mv "$f.part" "$f"
+          volumeMounts:
+            - { name: models, mountPath: /models }
+      containers:
+        - name: llama-server
+          image: ghcr.io/ggml-org/llama.cpp:server-cuda12-b13119
+          args:
+            - -m
+            - /models/bge-m3-FP16.gguf
+            - --alias
+            - bge-m3
+            - --embeddings
+            - -ngl
+            - "999"
+            - -c
+            - "8192"     # bge-m3 : 8192 positions
+            - -ub
+            - "8192"     # un texte entier par micro-lot (sinon « input too large »)
+            - -b
+            - "8192"
+            - -np
+            - "1"      # comme l'Ollama de bob : une requête à la fois, 8192 jetons
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+          env:
+            - { name: NVIDIA_VISIBLE_DEVICES, value: all }
+            - { name: NVIDIA_DRIVER_CAPABILITIES, value: "compute,utility" }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 3Gi }
+          volumeMounts:
+            - { name: models, mountPath: /models, readOnly: true }
+      volumes:
+        - name: models
+          hostPath:
+            path: /var/lib/bge-m3
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bge-m3
+  namespace: bge-m3
+spec:
+  selector:
+    app: bge-m3
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Réseau local : la console (scripts/build-bob-vectors.mjs du site, la nuit).
+# embed.lab.example = substitution Unbound de pfSense (pfsense-iac data/dns.yaml)
+# vers l'ingress k3s ; lab.example n'est jamais publié, et le certificat *.lab.example
+# est celui du TLSStore par défaut (tls/).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: bge-m3
+  namespace: bge-m3
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`embed.lab.example`)
+      services:
+        - name: bge-m3
+          port: 80
+  tls: {}

@@ -1,0 +1,237 @@
+# The scripts Frigate's pod and CronJobs run. They lived on the Frigate host
+# (~/opt/frigate/scripts, scheduled by nixos-iac modules/frigate-host.nix)
+# until 2026-10-24; in the cluster they follow the pod to any GPU node.
+# Standard library only: the Frigate image has python3 but no `find`, and the
+# CronJobs run on python:alpine.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frigate-scripts
+  namespace: frigate
+data:
+  # restore: initContainer, NAS /state -> the pod's local /config.
+  # backup:  side-car, /config -> NAS /state every 10 min and once more on
+  #          SIGTERM, plus the 12 h prune of the low-res buffer.
+  #
+  # Why frigate.db is never on NFS: Frigate runs SQLite in WAL mode, which
+  # needs shared memory that NFS cannot provide (sqlite.org/wal.html), so the
+  # live file sits in an emptyDir and the NAS holds a consistent copy taken
+  # with SQLite's own online backup API. A pod moving to another node loses at
+  # most the last 10 minutes of events, never video (that is on the NAS
+  # directly).
+  state.py: |
+    import os, shutil, signal, sqlite3, sys, time, urllib.parse, urllib.request, ssl
+
+    CONFIG = "/config"
+    STATE = "/state"
+    LOWRES = "/media/frigate/lowres/ad410-avant"
+    FILES = ["config.yml", "go2rtc_homekit.yml"]
+    PUSH_URL = os.environ.get("PUSH_URL", "")
+    INTERVAL = int(os.environ.get("INTERVAL", "600"))
+    LOWRES_KEEP = 12 * 3600
+
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+
+
+    def log(msg):
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
+
+
+    def push(status, msg):
+        if not PUSH_URL:
+            return
+        q = urllib.parse.urlencode({"status": status, "msg": msg})
+        try:
+            urllib.request.urlopen(f"{PUSH_URL}?{q}", timeout=10, context=ctx).read()
+        except Exception as exc:
+            log(f"kuma push failed: {exc}")
+
+
+    def copytree(src, dst):
+        if os.path.isdir(src):
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+
+
+    def restore():
+        if not os.path.isfile(f"{STATE}/config.yml"):
+            log(f"{STATE}/config.yml missing: refusing to start Frigate on an empty config")
+            sys.exit(1)
+        for f in FILES:
+            if os.path.isfile(f"{STATE}/{f}"):
+                shutil.copy2(f"{STATE}/{f}", f"{CONFIG}/{f}")
+        copytree(f"{STATE}/model_cache", f"{CONFIG}/model_cache")
+        if os.path.isfile(f"{STATE}/frigate.db"):
+            shutil.copy2(f"{STATE}/frigate.db", f"{CONFIG}/frigate.db")
+            log("restored frigate.db")
+        else:
+            log("no frigate.db on the NAS: Frigate starts with an empty event history")
+        os.makedirs(LOWRES, exist_ok=True)
+        log("restore done")
+
+
+    def backup():
+        db = f"{CONFIG}/frigate.db"
+        if os.path.isfile(db):
+            tmp = f"{STATE}/frigate.db.tmp"
+            src = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            dst = sqlite3.connect(tmp)
+            with dst:
+                src.backup(dst)
+            dst.close()
+            src.close()
+            os.replace(tmp, f"{STATE}/frigate.db")
+        for f in FILES:
+            if os.path.isfile(f"{CONFIG}/{f}"):
+                shutil.copy2(f"{CONFIG}/{f}", f"{STATE}/{f}")
+        copytree(f"{CONFIG}/model_cache", f"{STATE}/model_cache")
+
+
+    def prune_lowres():
+        cutoff = time.time() - LOWRES_KEEP
+        n = 0
+        for e in os.scandir(LOWRES) if os.path.isdir(LOWRES) else []:
+            if e.name.endswith(".mp4") and e.stat().st_mtime < cutoff:
+                os.remove(e.path)
+                n += 1
+        return n
+
+
+    def cycle():
+        try:
+            backup()
+            n = prune_lowres()
+            log(f"state saved to the NAS, {n} old low-res segments pruned")
+            push("up", "frigate.db + config saved to the NAS")
+        except Exception as exc:
+            log(f"backup failed: {exc}")
+            push("down", f"state backup failed: {exc}")
+
+
+    def backup_loop():
+        stop = []
+        signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
+        time.sleep(60)  # let Frigate open (and migrate) its database first
+        while not stop:
+            cycle()
+            for _ in range(INTERVAL):
+                if stop:
+                    break
+                time.sleep(1)
+        # Frigate gets the same SIGTERM; give it a moment to flush, then take
+        # the copy the next pod will restore.
+        time.sleep(5)
+        cycle()
+        log("final backup on shutdown done")
+
+
+    if __name__ == "__main__":
+        {"restore": restore, "backup": backup_loop}[sys.argv[1]]()
+
+  # Was ~/opt/frigate/scripts/frigate_recording_watchdog.py on the host,
+  # unchanged except for FRIGATE_URL (the Service, not 127.0.0.1) and the
+  # push URL coming from the environment.
+  recording_watchdog.py: |
+    """Checks that Frigate is actually writing continuous recordings for
+    ad410-avant (record.continuous in config.yml: every hour should hold a
+    full ~3600 s). Pushes a heartbeat to Uptime Kuma.
+
+    Frigate's recordings/summary API buckets by UTC hour regardless of the
+    container's local TZ (confirmed 2026-07-06).
+    """
+    import datetime, json, os, ssl, sys, urllib.parse, urllib.request
+
+    FRIGATE_URL = os.environ["FRIGATE_URL"] + "/api/ad410-avant/recordings/summary"
+    PUSH_URL = os.environ["PUSH_URL"]
+    MIN_HOUR_DURATION = 3600 - 300  # allow up to 5 min of gaps per hour
+    FRESH_HOUR_GRACE_SECONDS = 120
+    DAY_ROLLOVER_GRACE_SECONDS = 300
+
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+
+
+    def push(status, msg):
+        url = f"{PUSH_URL}?{urllib.parse.urlencode({'status': status, 'msg': msg})}"
+        req = urllib.request.Request(url, headers={"User-Agent": "frigate-recording-watchdog/1.0"})
+        try:
+            urllib.request.urlopen(req, timeout=10, context=ctx).read()
+        except Exception as exc:
+            print(f"push failed: {exc}", file=sys.stderr)
+
+
+    def main():
+        now = datetime.datetime.now(datetime.timezone.utc)
+        elapsed_in_hour = now.minute * 60 + now.second
+        try:
+            with urllib.request.urlopen(FRIGATE_URL, timeout=10) as resp:
+                data = json.load(resp)
+        except Exception as exc:
+            push("down", f"Could not reach Frigate recordings API: {exc}")
+            return 1
+        if not data:
+            push("down", "recordings/summary returned no data at all")
+            return 1
+        today = data[0]
+        today_str = now.strftime("%Y-%m-%d")
+        if today["day"] != today_str:
+            since_midnight = now.hour * 3600 + now.minute * 60 + now.second
+            if since_midnight < DAY_ROLLOVER_GRACE_SECONDS:
+                push("up", f"Day rollover grace period ({since_midnight}s since UTC "
+                           f"midnight); latest recording day still {today['day']}")
+                return 0
+            push("down", f"Latest recording day is {today['day']}, expected {today_str}")
+            return 1
+        hours = {h["hour"]: h for h in today["hours"]}
+        if elapsed_in_hour < FRESH_HOUR_GRACE_SECONDS:
+            prev = now - datetime.timedelta(hours=1)
+            check_hour = f"{prev.hour:02d}"
+            expected_min = MIN_HOUR_DURATION
+        else:
+            check_hour = f"{now.hour:02d}"
+            expected_min = min(elapsed_in_hour - 300, MIN_HOUR_DURATION)
+        entry = hours.get(check_hour)
+        duration = entry["duration"] if entry else 0
+        if duration < expected_min:
+            push("down", f"Recording gap detected: hour {check_hour} has only {duration}s "
+                         f"(expected >= {expected_min}s)")
+            return 1
+        push("up", f"Hour {check_hour}: {duration}s recorded, OK")
+        return 0
+
+
+    if __name__ == "__main__":
+        sys.exit(main())
+
+  # Was lowres_feed_watchdog.sh on the host. The feed is now the pod's
+  # `lowres` side-car, so "is the service active" became "is a fresh segment
+  # on the NAS": segments roll every 5 min, stale after 10.
+  lowres_watchdog.py: |
+    import os, ssl, sys, time, urllib.parse, urllib.request
+
+    DIR = "/lowres"
+    PUSH_URL = os.environ["PUSH_URL"]
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+
+
+    def push(status, msg):
+        q = urllib.parse.urlencode({"status": status, "msg": msg})
+        try:
+            urllib.request.urlopen(f"{PUSH_URL}?{q}", timeout=10, context=ctx).read()
+        except Exception as exc:
+            print(f"push failed: {exc}", file=sys.stderr)
+
+
+    mtimes = [e.stat().st_mtime for e in os.scandir(DIR) if e.name.endswith(".mp4")]
+    if not mtimes:
+        push("down", f"no segment files found in {DIR}")
+        sys.exit(1)
+    age = int(time.time() - max(mtimes))
+    if age > 600:
+        push("down", f"newest segment is {age}s old (expected a new one every ~300s)")
+        sys.exit(1)
+    push("up", f"newest segment {age}s old")

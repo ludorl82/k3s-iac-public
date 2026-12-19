@@ -1,0 +1,92 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: ems199qyu01
+title: "nixos-iac Drift Check"
+category: "Diagram pipeline"
+enabled: 1
+timing: false
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 3600
+chain: emsm08mqy02
+chain_error: emsm08mqy02
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |
+  2 of 3 in the DAILY chain. Runs 04:40-ish, chained off IaC Drift Checks; takes ~10-15 s.
+
+  Compares every NixOS host's system.configurationRevision against origin/cp-1
+  HEAD of nixos-iac. A host reports nothing until it has been redeployed at least
+  once with the drift-check commit -- those are flagged unverifiable, not failed.
+
+  Runs inside the Cronicle pod (no SSH hop).
+  Alerts: Kuma push monitor 42 "nixos-iac drift", pushed by this script directly.
+
+  drift checks being green -- if this one lands late or red, the sync skips that
+  half and says so in its summary.
+
+  --- how the chain works (2026-08-09) ---
+  Each event sets BOTH chain and chain_error to the next one, so the chain
+  advances whatever the outcome. That is deliberate: stopping on a red drift
+  check would freeze the prod freshness badge on exactly the morning it needs to
+  show "drift". Each job still alarms on its own Kuma monitor.
+  Cronicle does NOT chain an ABORTED job (neither chain nor chain_error fires on
+  abort_reason) -- so a timeout breaks the chain silently from that point on.
+  Timeouts are generous (30 min / 1 h / 2 h / 1 h) and every downstream job has an
+  absence-shaped Kuma monitor, which is what would catch it.
+  To re-run the whole chain by hand, run IaC Drift Checks -- not the individual
+  events.
+
+  --- inventaire GPU (2026-09-16) ---
+  Cette job vérifie AUSSI que les cartes graphiques déclarées dans
+  nixos-iac/modules/labo-gpus.nix correspondent à ce que les machines rapportent.
+  La logique est dans le dépôt (scripts/gpu-discovery.py), pas ici : ce bloc
+  clone nixos-iac et l'exécute. Un hôte muet est UNVERIFIED et ne fait PAS
+  échouer la job ; un invité en passthrough est SKIPPED, pas interrogé.
+  Le verbe `gpus` de drift-ctl vit dans modules/drift-check.nix, sur la même clé
+  que `revision`.
+params:
+  script: |
+    #!/bin/sh
+    # Thin bootstrap. THE LOGIC IS IN GIT: scripts/nixos-drift-check.sh, which
+    # calls scripts/drift-revisions.py and scripts/gpu-discovery.py.
+    #
+    # It used to be the whole check pasted here, and that cost two bugs nobody
+    # could see in a diff: the revision loop compared every host to cp-1 and so
+    # went red every week on the two `labo.canary` hosts that are SUPPOSED to be
+    # ahead (three days straight in September 2026, with the public architecture
+    # page announcing "derive detectee"), and it had silently stopped probing
+    # worker5, coquille, stella and the arcades. See nixos-iac#77.
+    #
+    # The Kuma push token stays HERE and travels by environment: nixos-iac is
+    # published sanitized, so no secret may enter it.
+    set -u
+    PUSH="https://kuma.lab.example/api/push/EXAMPLETOKEN-KUMA"
+    apk add --no-cache git python3 curl openssh > /dev/null 2>&1 || true
+    export GIT_SSH_COMMAND="ssh -i /keys/nixos-drift/repo_ed25519 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/nd_kh"
+    rm -rf /tmp/nixos-iac
+    if ! git clone -q --depth 1 git@github.com:ludorl82/nixos-iac.git /tmp/nixos-iac; then
+      curl -fsSk -G "$PUSH" --data-urlencode "status=down" --data-urlencode "msg=drift check broken: clone failed" > /dev/null
+      echo "drift: could not clone nixos-iac"; exit 1
+    fi
+    KUMA_PUSH_URL="$PUSH" exec sh /tmp/nixos-iac/scripts/nixos-drift-check.sh
+  annotate: 1
+  json: 0
+algo: random
+cpu_limit: 0
+cpu_sustain: 0
+detached: 0
+log_max_size: 0
+memory_limit: 0
+memory_sustain: 0
+multiplex: 0
+notify_fail: ""
+notify_success: ""
+queue: 0
+queue_max: 1000
+retry_delay: 0
+stagger: 0
+web_hook: ""

@@ -1,0 +1,11 @@
+# labo-mcp's account reads, and nothing else: role:readonly is Argo CD's
+# built-in read role (applications, projects, clusters, logs). No
+# policy.default: every other non-admin account still has no rights.
+# Merged into the upstream argocd-rbac-cm.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+data:
+  policy.csv: |
+    g, labo-mcp, role:readonly

@@ -1,0 +1,31 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emrw66h9x4l
+title: "Plex Watchdog (nas)"
+category: "Runs elsewhere"
+enabled: 0
+timing: false
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 0
+max_children: 0
+notes: |-
+  PLACEHOLDER -- does not run from Cronicle. Listed so the dashboard stays a
+  complete inventory of the lab's scheduling surface.
+
+  Actually runs: nas QNAP crontab, */5 * * * *
+    /share/CACHEDEV1_DATA/scripts/plex_watchdog.sh
+  Alerts: Kuma push monitor 13 "Plex (nas)".
+  Why not Cronicle: too frequent for the dashboard, and a watchdog should not
+  depend on the thing it watches. Runbook: net-cfgs/credentials.md.
+
+  Do NOT enable this event without first removing the QNAP crontab line, or the
+  job runs twice.
+params:
+  script: |-
+    #!/bin/sh
+    echo "Placeholder only -- actual schedule: */5 * * * * /share/CACHEDEV1_DATA/scripts/plex_watchdog.sh (QNAP crontab)"
+  annotate: 1
+  json: 0

@@ -1,0 +1,25 @@
+{
+  "id": "quebecois",
+  "type": "qa",
+  "titre": "Expressions québécoises (maison)",
+  "description": "Huit expressions courantes, écrites pour le labo. En attendant un vrai jeu universitaire (QFrBLiMP, arXiv 2508.16867 : licences à vérifier), qui viendra dans un type « paires » à part.",
+  "consigne": "Réponds en une phrase courte, en français.",
+  "cas": [
+    { "id": "misere", "question": "Au Québec, que veut dire « j'ai de la misère à finir mon rapport » ?",
+      "attendu": { "contient_un": ["difficult", "peine", "du mal", "de mal", "dur", "bat", "lutte", "galère"] } },
+    { "id": "frette", "question": "Au Québec, que veut dire « il fait frette à matin » ?",
+      "attendu": { "contient_un": ["froid"] } },
+    { "id": "char", "question": "Au Québec, que veut dire « mon char est au garage » ?",
+      "attendu": { "contient_un": ["voiture", "auto", "véhicule"] } },
+    { "id": "magasiner", "question": "Au Québec, que veut dire « magasiner » ?",
+      "attendu": { "contient_un": ["achat", "courses", "shopping", "boutique", "magasin"] } },
+    { "id": "pantoute", "question": "Au Québec, que veut dire « pantoute » ?",
+      "attendu": { "contient_un": ["pas du tout", "aucunement", "absolument pas", "nullement"] } },
+    { "id": "depanneur", "question": "Au Québec, qu'est-ce qu'un « dépanneur » quand on dit « je vais au dépanneur » ?",
+      "attendu": { "contient_un": ["épicerie", "commerce", "magasin", "boutique", "supérette", "proximité"] } },
+    { "id": "blonde", "question": "Au Québec, que veut dire « ma blonde » dans « je soupe avec ma blonde » ?",
+      "attendu": { "contient_un": ["copine", "amoureuse", "conjointe", "petite amie", "compagne", "partenaire"] } },
+    { "id": "tiguidou", "question": "Au Québec, que veut dire « tiguidou » ?",
+      "attendu": { "contient_un": ["parfait", "correct", "d'accord", "très bien", "ça marche", "excellent", "impeccable"] } }
+  ]
+}

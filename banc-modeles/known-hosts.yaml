@@ -1,0 +1,10 @@
+# bob's host key, the only host the orchestrator dials (pause / reprise of
+# the host's Ollama, forced command in nixos-iac hosts/bob).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: banc-hotes
+  namespace: banc-modeles
+data:
+  known_hosts: |
+    bob.lab.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUMMY0000 reader@example

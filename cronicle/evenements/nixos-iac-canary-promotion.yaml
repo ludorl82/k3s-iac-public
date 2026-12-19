@@ -1,0 +1,39 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emu45dmd9g8
+title: "nixos-iac canary promotion"
+category: Maintenance
+enabled: 1
+timing:
+  hours:
+  - 20
+  minutes:
+  - 0
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 3600
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Daily 20:00 (enabled 2026-09-16 after nixos-iac PR #35 merged). Same forced-command key as 'Daily IaC updates' (/keys/iac-updates -> run-from-cp-1.sh weekly-iac-updates.sh); the script routes to scripts/flake-canary.sh when the hour is >= 18.
+
+  Judges the flake.lock canary: the `canary` branch that worker3/worker4 follow as comin's testing branch (labo.canary). PROMOTE (gh pr merge, fast-forward cp-1, comin deploys the fleet) after 24 h with both canaries on the commit, `running`, k3s Ready and the eval check green. ROLLBACK (reset canary to cp-1 = comin switches the canaries back; PR closed with reasons; ntfy urgent) when a canary is unreachable/not deployed 2 h after the push or unhealthy after 1 h. Evening because the promoted rebuild includes the Pi.
+
+  No Kuma monitor: the drift check (monitor 42, 04:40) verifies the fleet converged the morning after a promotion. Runbook: nixos-iac scripts/flake-canary.sh header.
+params:
+  script: |
+    #!/bin/sh
+    # Weekly IaC update PRs: runs ~/scripts/weekly-iac-updates.sh ON COQUILLE
+    # (console container, port 2222) via a dedicated forced-command key.
+    # The remote script opens/refreshes PRs (nixos-iac flake.lock via nix on bob,
+    # k3s-iac image tags via self-hosted Renovate) and never touches main.
+    set -u
+    OUT=$(ssh -i /keys/iac-updates/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/iacu_kh ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 1
+  json: 0

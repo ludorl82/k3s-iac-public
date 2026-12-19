@@ -1,0 +1,28 @@
+# Radar's UI and its /mcp endpoint have no authentication of their own: only
+# labo-mcp may open a connection to it, on its one port. Everything else in the
+# cluster (and the svclb/Traefik path, which would need an ingress anyway) is
+# refused. k3s enforces NetworkPolicy with its embedded kube-router.
+#
+# kubectl port-forward does not go through the pod network, so the admin
+# kubeconfig still opens the UI: `kubectl -n radar port-forward svc/radar 9280`.
+# The kubelet's probes come from the node itself, which a NetworkPolicy never
+# blocks.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: radar-labo-mcp-seulement
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: labo-mcp
+          podSelector:
+            matchLabels:
+              app: labo-mcp
+      ports:
+        - protocol: TCP
+          port: 9280

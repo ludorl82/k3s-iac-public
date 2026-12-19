@@ -1,0 +1,43 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emxlettrb01
+title: "B — Dessins du site (architecture et baies)"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 3
+  minutes:
+  - 5
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 23400
+chain: emsm08mqy02
+chain_error: emsm08mqy02
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Quotidien 03:05 (créé 2026-12-12 : la chaîne « Nightly Diagram Sync » coupée en quatre lettres indépendantes, relançables chacune seule). Depuis le 2026-12-12, fait aussi D (--letters BD) : la graine fleet.json, et les baies (RackDiagram) si elle ou les copies publiques ont bougé. Si les copies publiques ont bougé, qwen4 redessine l'architecture (LiveArchDiagram) à partir de la topologie jointe ; construction, lint, scan-public, commit vers dev. Rafraîchit aussi l'index de Bob. Enchaîne « Architecture Refresh (prod) ».
+  Une lettre à la fois sur bob : lancée pendant une autre, elle attend son tour (au plus 300 min, d'où le délai de 6 h 30). Deux passages par nuit depuis le 2026-12-12 : A à 04:45, puis B (avec D) à 05:00.
+  nixos-iac scripts/docs-and-drawings.sh --letters BD (scripts/night/README.md). Secret cronicle-ssh-nuit-b. Kuma push 96 (B) et 98 (D).
+params:
+  script: |
+    #!/bin/sh
+    # B — Dessins du site (architecture et baies)
+    # Runs nixos-iac scripts/docs-and-drawings.sh --letters BD ON COQUILLE
+    # (console container, port 2222) via a dedicated forced-command key -- the
+    # client command below is ignored, the key decides what runs, letter
+    # included (run-from-cp-1.sh fetches cp-1 first).
+    # Host key pinned from /keys/known_hosts (the [coquille.lab.example]:2222 entry).
+    set -u
+    OUT=$(ssh -i /keys/nuit-b/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

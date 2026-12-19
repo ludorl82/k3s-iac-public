@@ -1,0 +1,50 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emuj3hch51a
+title: "pfsense-iac Drift Check"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 5
+  minutes:
+  - 45
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 600
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Daily 05:45 (created 2026-09-26). Not chained, like Bob persona drift: it reads router, it feeds nothing downstream.
+
+  Is the pfSense that runs the pfSense that is written? Kuma 77 "pfsense-iac drift".
+  - up: router == ludorl82/pfsense-iac config/config.xml
+  - down: sections named in the msg differ -> on the console, scripts/pull-config.sh opens a PR; merge = meant, close = undo on the router
+  - no beat: could not compare (ssh/export failed, exit 2)
+
+  Keys: Secret cronicle-ssh-pfsense-drift at /keys/pfsense-drift — id_ed25519 = forced command on router admin (/root/scripts/export-config.php only), repo_ed25519 = read-only deploy key on pfsense-iac. Host key pinned in the repo (router/known_hosts).
+params:
+  script: |
+    #!/bin/sh
+    # Thin bootstrap. THE LOGIC IS IN GIT: ludorl82/pfsense-iac (private),
+    # scripts/pfsense-drift-check.sh. Compares router's live config, exported
+    # and REDACTED on the router by a forced-command key, with config/config.xml.
+    #
+    # The Kuma push token stays HERE and travels by environment.
+    set -u
+    PUSH="https://kuma.lab.example/api/push/EXAMPLETOKEN-KUMA"
+    apk add --no-cache git python3 curl openssh > /dev/null 2>&1 || true
+    export GIT_SSH_COMMAND="ssh -i /keys/pfsense-drift/repo_ed25519 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/pd_kh"
+    rm -rf /tmp/pfsense-iac
+    if ! git clone -q --depth 1 git@github.com:ludorl82/pfsense-iac.git /tmp/pfsense-iac; then
+      curl -fsSk -G "$PUSH" --data-urlencode "status=down" --data-urlencode "msg=pfsense drift check broken: clone failed" > /dev/null
+      echo "pfsense-drift: could not clone pfsense-iac"; exit 1
+    fi
+    KUMA_PUSH_URL="$PUSH" PFSENSE_KEY=/keys/pfsense-drift/id_ed25519 exec sh /tmp/pfsense-iac/scripts/pfsense-drift-check.sh
+  annotate: 1
+  json: 0
+algo: random
+multiplex: 0

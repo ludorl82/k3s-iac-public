@@ -1,0 +1,39 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emrv8zvl902
+title: "Weekly System Updates (jumphost)"
+category: Maintenance
+enabled: 1
+timing:
+  weekdays:
+  - 0
+  hours:
+  - 7
+  minutes:
+  - 0
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 10800
+catch_up: 1
+max_children: 0
+notes: |-
+  Sundays 07:00. Fleet-wide system updates, run FROM worker2 (the jumphost) over
+  an SSH forced-command key (/keys/weekly-updates).
+
+  Script: worker2:/opt/scripts/weekly-updates.sh. NixOS hosts, pfSense
+  (full-auto), and the QNAP (qpkg upgradeStatus=0 means upgradable).
+  Alerts: Kuma push monitor 44 "weekly-updates".
+  Runbook: memory weekly-updates-script-shape.
+
+  Runs AFTER the Sunday diagram chain, so a system update that changes a private
+  repo shows up in the diagram the next morning, not the same one.
+  The UniFi AP check retries 6x at 15 s and is non-fatal -- the controller is
+  routinely slow to answer right after its own restart.
+params:
+  script: |-
+    #!/bin/sh
+    ssh -i /keys/weekly-updates/id_ed25519 -o UserKnownHostsFile=/keys/known_hosts -o StrictHostKeyChecking=yes ludorl82@jumphost.lab.example
+  annotate: 1
+  json: 0

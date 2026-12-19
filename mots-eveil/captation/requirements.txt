@@ -1,0 +1,6 @@
+# pymicro-wakeword : le moteur des Voice PE et d'aria, pour le verdict
+# immédiat de la page. Épinglé par empreinte (wheels x86_64 et aarch64,
+# CPython 3.14), installé par l'initContainer dans /deps.
+pymicro-wakeword==2.5.0 --hash=sha256:6c75b77c936efd19b8c35a094cb7e3fdbd4ebcd0f63635a0851ce591990829f2 --hash=sha256:3869f536402b1254e3be3549d3a462ecd6ed21ce2c3e77ec8eb501c3c700417c
+pymicro-features==2.0.2 --hash=sha256:acead36386b42934e620f57d7481177ba461dde247cccef6a846f5831805e6c7 --hash=sha256:65a76a7c7851ee0dd6083dda56b835ab9dc6eddeaf11b34461795758de846d0f
+numpy==2.5.4 --hash=sha256:4054173604cd8658796053f1f3bc0befb68ec1c0762c57fdad61e199256a8617 --hash=sha256:d549420b8858885cea8838a727842249218b9c1da24dd517e25c9c7a948310a3

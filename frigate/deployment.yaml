@@ -1,0 +1,161 @@
+# Frigate NVR. Stateless on the node since 2026-10-24: the data is on the
+# QNAP (storage.yaml), so the pod may run on any node with an NVIDIA card
+# (gpu=nvidia: stella's 3060 Laptop, vega's 3050, bob's 3060s),
+# stella or vega first, bob last (its cards are the chat model's). Before that
+# it was pinned to one host by its local /home/ludorl82/opt/frigate (luna
+# 2026-10-18, ludotheque 2026-10-17, encodeur before).
+#
+# Three containers share the pod:
+#   - frigate: the NVR. Its /config is a local emptyDir; `restore` (init)
+#     fills it from the NAS and the `state` side-car copies it back
+#     (scripts.yaml explains why frigate.db is never on NFS).
+#   - lowres: the long-term 640x480 h264_nvenc feed that aws archives to S3
+#     (was frigate-lowres-feed.service on the host). It reads Frigate's own
+#     go2rtc on 127.0.0.1 and writes 5-min segments to the NAS.
+#   - state: frigate.db/config backup every 10 min + 12 h low-res prune.
+# All three use the Frigate image (ffmpeg with nvenc, python3), already on
+# the node, nothing else to pull.
+#
+# hostNetwork keeps 1984/5000/8554/8555 bound on the node's IP so HA and any
+# RTSP/WebRTC consumers see stable ports; every GPU node opens them in its
+# firewall (nixos-iac modules/frigate-host.nix). The camera (203.0.113.73)
+# answers from all three GPU nodes, checked 2026-10-24.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frigate
+  namespace: frigate
+spec:
+  replicas: 1
+  # Recreate, never two pods: the old one must take its final database copy
+  # before the new one restores it.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: frigate
+  template:
+    metadata:
+      labels:
+        app: frigate
+    spec:
+      # nvidia-cdi, not nvidia: the hosts are NixOS and only the CDI variant
+      # mounts the driver userspace. See frigate/runtimeclass.yaml.
+      runtimeClassName: nvidia-cdi
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 60
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: gpu, operator: In, values: [nvidia] }
+          # bob is allowed but comes last: its 3060s hold the chat model at
+          # 256k, with about 1 GB free per card.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - { key: kubernetes.io/hostname, operator: In, values: [stella, vega] }
+      initContainers:
+        - name: restore
+          image: ghcr.io/blakeblackshear/frigate:0.18.4-tensorrt
+          command: ["python3", "/scripts/state.py", "restore"]
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: nas, mountPath: /state, subPath: state }
+            - { name: nas, mountPath: /media/frigate, subPath: media }
+            - { name: scripts, mountPath: /scripts }
+      containers:
+        - name: frigate
+          image: ghcr.io/blakeblackshear/frigate:0.18.4-tensorrt
+          env:
+            - name: FRIGATE_RTSP_USER
+              valueFrom: { secretKeyRef: { name: frigate-credentials, key: FRIGATE_RTSP_USER } }
+            - name: FRIGATE_RTSP_PASSWORD
+              valueFrom: { secretKeyRef: { name: frigate-credentials, key: FRIGATE_RTSP_PASSWORD } }
+            - name: PLUS_API_KEY
+              valueFrom: { secretKeyRef: { name: frigate-credentials, key: PLUS_API_KEY } }
+          ports:
+            - { name: api, containerPort: 5000 }
+            - { name: go2rtc, containerPort: 1984 }
+            - { name: rtsp, containerPort: 8554 }
+            - { name: webrtc-tcp, containerPort: 8555 }
+            - { name: webrtc-udp, containerPort: 8555, protocol: UDP }
+          livenessProbe:
+            httpGet:
+              path: /api/version
+              port: 5000
+            initialDelaySeconds: 60
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/version
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: nas, mountPath: /media/frigate, subPath: media }
+            - { name: localtime, mountPath: /etc/localtime, readOnly: true }
+            - { name: shm, mountPath: /dev/shm }
+        - name: lowres
+          image: ghcr.io/blakeblackshear/frigate:0.18.4-tensorrt
+          # Segment names are strftime'd in local time, as they always were.
+          env:
+            - { name: TZ, value: America/Toronto }
+          # Restart in place (like the old unit's Restart=always) rather than
+          # let the container crash-loop into kubelet's backoff while
+          # Frigate's go2rtc is still starting.
+          command:
+            - sh
+            - -c
+            - |
+              trap 'kill -INT "$pid" 2>/dev/null; wait "$pid"; exit 0' TERM
+              while true; do
+                /usr/lib/ffmpeg/7.0/bin/ffmpeg -hide_banner -loglevel warning \
+                  -rtsp_transport tcp -i rtsp://127.0.0.1:8554/ad410-avant \
+                  -vf scale=640:480 -c:v h264_nvenc -b:v 120k -maxrate 150k \
+                  -bufsize 300k -an \
+                  -f segment -segment_time 300 -segment_format mp4 \
+                  -reset_timestamps 1 -strftime 1 \
+                  /media/frigate/lowres/ad410-avant/%Y%m%d_%H%M%S.mp4 &
+                pid=$!
+                wait "$pid"
+                sleep 5
+              done
+          volumeMounts:
+            - { name: nas, mountPath: /media/frigate, subPath: media }
+        - name: state
+          image: ghcr.io/blakeblackshear/frigate:0.18.4-tensorrt
+          command: ["python3", "/scripts/state.py", "backup"]
+          env:
+            # The Kuma monitor that watched backup_to_nas.sh: same meaning
+            # (Frigate's data reached the NAS), now pushed every 10 min.
+            - { name: PUSH_URL, valueFrom: { secretKeyRef: { name: kuma-push, key: state-push-url } } }
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: nas, mountPath: /state, subPath: state }
+            - { name: nas, mountPath: /media/frigate, subPath: media }
+            - { name: scripts, mountPath: /scripts }
+      volumes:
+        - name: config
+          emptyDir: {}
+        - name: nas
+          persistentVolumeClaim:
+            claimName: frigate-nas
+        - name: scripts
+          configMap:
+            name: frigate-scripts
+        # The zone file itself, not /etc/localtime: the hosts run in UTC,
+        # Frigate must not.
+        - name: localtime
+          hostPath:
+            path: /etc/zoneinfo/America/Toronto
+            type: File
+        # matches the old docker shm_size: 512mb
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi

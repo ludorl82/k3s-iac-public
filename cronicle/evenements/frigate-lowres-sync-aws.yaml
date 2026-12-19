@@ -1,0 +1,30 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emrvsc9a402
+title: "Frigate Lowres Sync (aws)"
+category: "Runs elsewhere"
+enabled: 0
+timing: false
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 600
+catch_up: 1
+max_children: 0
+notes: |-
+  PLACEHOLDER -- moved back to a host crontab 2026-07-22. Inventory only.
+
+  Actually runs: aws crontab, 45 * * * *
+    sudo sh -c 'python3 /opt/scripts/sync_frigate_lowres.py
+                >> /var/log/frigate_lowres_sync.log 2>&1'
+  Alerts: Kuma push monitor 16 "Frigate S3 lowres sync (aws)".
+
+  The /opt/scripts tree on aws is declared in nixos-iac -- edit it there.
+  Do NOT enable without removing the aws crontab line first.
+params:
+  script: |-
+    #!/bin/sh
+    echo "Placeholder only -- actual job runs via host crontab (45 * * * * sudo sh -c 'python3 /opt/scripts/sync_frigate_lowres.py >> /var/log/frigate_lowres_sync.log 2>&1'), not Cronicle. See net-cfgs/credentials.md."
+  annotate: 1
+  json: 0

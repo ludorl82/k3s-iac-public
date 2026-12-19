@@ -1,0 +1,52 @@
+{
+  "_doc": "Ce que le banc surveille et mesure. Voir README.md. Ajouter un modèle = une entrée dans « modeles » ; il est mesuré la nuit suivante.",
+  "moteurs": {
+    "ollama": {
+      "depot": "ollama/ollama",
+      "image": "docker.io/ollama/ollama:{version}",
+      "intervalle_jours": 0
+    },
+    "llamacpp": {
+      "depot": "ggml-org/llama.cpp",
+      "image": "ghcr.io/ggml-org/llama.cpp:server-cuda12-{version}",
+      "intervalle_jours": 7
+    }
+  },
+  "configs": [
+    { "id": "1x3060", "cartes": "0", "libelle": "une seule RTX 3060 12 Go (une carte de gamer)" },
+    { "id": "3x3060", "cartes": "all", "libelle": "les trois RTX 3060 de bob (36 Go)" }
+  ],
+  "modeles": [
+    { "id": "qwen4-35b-a3b", "reference": true, "ollama": "qwen4:35b-a3b-q4_K_M",
+      "llamacpp": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL",
+      "configs": ["3x3060"], "taille_max_go": 40,
+      "args_llamacpp": ["-ot", "per_layer_token_embd=CPU"],
+      "note": "le modèle de prod de Bob depuis le 2026-12-10 (llama-server, nixos-iac hosts/bob). 36 Go avec la table n-gram (2e fichier, 11,5 Go), gardée en RAM par -ot comme en prod ; ne tient pas sur une carte. En tête de liste : le plan s'arrête à mesures_par_nuit." },
+    { "id": "qwen3-8b", "reference": true, "ollama": "qwen3:8b", "llamacpp": "unsloth/Qwen3-8B-GGUF:Q4_K_M" },
+    { "id": "gemma3-12b", "reference": true, "ollama": "gemma3:12b", "llamacpp": "unsloth/gemma-3-12b-it-GGUF:Q4_K_M" },
+    { "id": "gpt-oss-20b", "reference": true, "ollama": "gpt-oss:20b", "llamacpp": "unsloth/gpt-oss-20b-GGUF:Q4_K_M" },
+    { "id": "qwen38-27b", "reference": true, "llamacpp": "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_XL",
+      "note": "l'ancien modèle de prod de Bob (chat du site), jusqu'au 2026-12-05" }
+  ],
+  "decouverte": {
+    "auteurs": ["unsloth", "ggml-org"],
+    "quants": ["Q4_K_M", "Q8_0"],
+    "params_max_milliards": 40,
+    "age_max_jours": 14,
+    "telechargements_min": 500,
+    "par_nuit": 1,
+    "_exclure": "Expressions sur le dépôt Hugging Face (ou l'id du modèle) : jamais découverts, jamais publiés. ggml-org publie des modèles de test minuscules pour sa CI (spec-for-testing, mesuré le 2026-11-03).",
+    "exclure": ["(?i)(^|[-_/])(spec-for-)?test(ing)?([-_/]|$)", "(?i)tiny-random"]
+  },
+  "limites": {
+    "mesures_par_nuit": 8,
+    "fenetre_minutes": 80,
+    "minutes_par_mesure": 20,
+    "taille_max_go": 32
+  },
+  "mesure": {
+    "contexte": 8192,
+    "repetitions": 3,
+    "jetons_generes": 256
+  }
+}

@@ -1,0 +1,10 @@
+# The fence around Radar. The chart itself is argocd/apps/radar-chart.yaml; it
+# has no NetworkPolicy template, so the policy lives here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: radar
+
+resources:
+  - namespace.yaml
+  - networkpolicy.yaml

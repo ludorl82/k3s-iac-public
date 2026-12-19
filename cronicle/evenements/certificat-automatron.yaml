@@ -1,0 +1,41 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emvwomgg652
+title: "Certificat automatron"
+category: Maintenance
+enabled: 1
+timing:
+  hours:
+  - 3
+  minutes:
+  - 20
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 1500
+catch_up: 0
+max_children: 1
+notes: |-
+  Certificat Let's Encrypt de Home Assistant (automatron.family.example + automatron-local.family.example).
+
+  Lance le CronJob suspendu automatron-cert (namespace automatron-cert) : il compare le certificat de cert-manager à /ssl de HA ; identique -> rien ; changé (~aux 60 jours) -> installe par la commande forcée ha-iac box/cert.sh, HA redémarre, confirme seulement si HA sert la nouvelle feuille (sinon retour arrière à 600 s).
+  Alertes : Kuma push 88 « Certificat automatron ».
+  Manifestes : k3s-iac automatron-cert/ ; boîte : ha-iac box/cert.sh.
+params:
+  script: |
+    #!/bin/sh
+    set -e
+    JOB=automatron-cert-$(date +%s)
+    kubectl create job "$JOB" --from=cronjob/automatron-cert -n automatron-cert
+    for i in $(seq 1 250); do
+      STATUS=$(kubectl get job "$JOB" -n automatron-cert -o jsonpath='{.status.succeeded}{.status.failed}')
+      [ -n "$STATUS" ] && break
+      sleep 5
+    done
+    kubectl logs job/"$JOB" -n automatron-cert || true
+    SUCCEEDED=$(kubectl get job "$JOB" -n automatron-cert -o jsonpath='{.status.succeeded}')
+    kubectl delete job "$JOB" -n automatron-cert --ignore-not-found
+    [ "$SUCCEEDED" = "1" ]
+  annotate: 1
+  json: 0

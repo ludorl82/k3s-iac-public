@@ -1,0 +1,54 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emsm08n0e03
+title: "Public IaC Snapshots (manual)"
+category: "Diagram pipeline"
+enabled: 1
+timing: false
+timezone: UTC
+target: main
+plugin: shellplug
+timeout: 3600
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  MANUAL -- no schedule on purpose. Run it from here when the private IaC repos
+  have changed and the public diagram should catch up.
+
+  Sanitizes all four private repos (nixos-iac, k3s-iac, aws-iac, cloudflare-iac)
+  and force-pushes each as a single-commit orphan tree to its *-public twin.
+  Publishing IS refreshing topology.json -- each sanitizer runs emit-topology.py
+  on the sanitized tree before its gate.
+
+  Runs ~/scripts/publish-snapshots.sh on coquille via a forced-command key
+  (/keys/snapshot-publish). Supports --dry-run (not reachable from this event).
+
+  Fail-closed: a repo whose sanitizer gate trips is NOT published and the job
+  goes red; the other three still publish. Refuses to run at all on a dirty
+  working tree -- the sanitizer reads the TREE, not HEAD, and these checkouts are
+  shared between sessions.
+  Leaves article/* tags alone (they deliberately point at older commits) and
+  reports them. Bundles the previous public HEAD to a rescue dir before pushing.
+
+  All four publish every run, no skip-if-unchanged: the freshness badge reads
+  sources[*].date as "time since you last published", so skipping an unchanged
+  repo would age it into "unverified" for a snapshot that is perfectly fine.
+params:
+  script: |
+    #!/bin/sh
+    # Public IaC Snapshots (manual - no schedule, run on demand)
+    # Runs ~/scripts/publish-snapshots.sh ON COQUILLE (console container, port 2222) via a
+    # dedicated forced-command key -- the client command below is ignored, the
+    # key decides what runs. Host key pinned from /keys/known_hosts (the
+    # [coquille.lab.example]:2222 entry, added 2026-08-09).
+    set -u
+    OUT=$(ssh -i /keys/snapshot-publish/id_ed25519 -p 2222 -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts \
+      ludorl82@coquille.lab.example true 2>&1)
+    rc=$?
+    echo "$OUT"
+    exit $rc
+  annotate: 0
+  json: 0

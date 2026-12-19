@@ -1,0 +1,127 @@
+# L'entraîneur des mots d'éveil (entraineur/entrainer.py, README.md).
+#
+# suspend: true - c'est Cronicle qui lance (« Entraîner les mots d'éveil ») :
+#   kubectl create job -n mots-eveil --from=cronjob/mots-eveil-entrainer \
+#     mots-eveil-entrainer-$(date +%Y%m%d%H%M)
+# Le Job ne fait que les mots demandés (bouton « Entraîner » de la page, qui
+# pose mots/<mot>/demande.json) : rien de demandé = fini en quelques secondes,
+# sans toucher au GPU.
+#
+# Sur bob, UNE carte, sans jamais arrêter Ollama (décision de Ludo,
+# 2026-11-02) : le Job attend que les trois cartes soient au repos depuis
+# 5 min et que le 27B soit toujours chargé (sinon c'est le banc d'essai qui l'a
+# arrêté), hors de la fenêtre du banc (03:15–06:30), puis prend la carte qui a
+# le plus de mémoire libre, avec 3 Go au plus (TensorFlow plafonné). Le 27B
+# reste chargé à côté : s'il reprend en plein entraînement, les deux partagent
+# la carte quelques minutes.
+#
+# Le cache (/var/lib/mots-eveil sur bob) : l'environnement Python, les jeux
+# de données publics (~10 Go), la synthèse Google déjà payée, le travail en
+# cours. Rien de personnel n'y reste : le travail d'un mot est effacé à la
+# livraison, sauf la copie de l'ambiance qui sert de fond (effacée avec lui).
+# Les voix et les modèles sont sur le PVC mots-eveil (NAS), jamais ailleurs.
+#
+# Secret hors git dans ce namespace :
+#   mots-eveil-google   cle   la clé « Google Cloud Ok Bob » (KeePass), limitée
+#                             à texttospeech.googleapis.com
+# Sans lui, l'entraînement se fait sur les vraies prises seulement, et le
+# rapport le dit.
+#
+# backoffLimit 0 : un nouvel essai referait l'attente et la synthèse ; un
+# échec se lit dans le journal et dans mots/<mot>/dernier.json (la page le montre).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mots-eveil-entrainer
+  namespace: mots-eveil
+spec:
+  schedule: "0 23 * * *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 50400  # 8 h d'attente du GPU au plus + préparation + 3 variantes (~2,5 h) + mesures
+      ttlSecondsAfterFinished: 172800
+      template:
+        metadata:
+          labels:
+            app: mots-eveil-entrainer
+        spec:
+          nodeSelector:
+            kubernetes.io/hostname: bob
+          runtimeClassName: nvidia-cdi
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: entraineur
+              image: tensorflow/tensorflow:2.22.0-gpu
+              command:
+                - bash
+                - -c
+                - |
+                  set -euo pipefail
+                  # L'environnement : une fois par version de requirements.txt et de
+                  # microWakeWord, gardé dans le cache de bob.
+                  # microWakeWord par ses SOURCES (un .pth), pas par pip : audio/ et
+                  # layers/ n'ont pas d'__init__.py, et pip install les oublie
+                  # (ModuleNotFoundError microwakeword.audio, 2026-11-04). Le
+                  # notebook officiel fait « pip install -e », même effet.
+                  EMPREINTE=$(cat /app/requirements.txt <(echo "$EVEIL_MWW_COMMIT sources") | sha256sum | cut -c1-12)
+                  VENV=/cache/venv-$EMPREINTE
+                  if [ ! -x "$VENV/bin/python" ]; then
+                    rm -rf "$VENV.tmp"
+                    python3 -m venv --system-site-packages "$VENV.tmp"
+                    "$VENV.tmp/bin/pip" install --quiet --no-cache-dir -r /app/requirements.txt
+                    mkdir -p "$VENV.tmp/mww"
+                    python3 -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1]).read())' \
+                      "https://github.com/kahrendt/microWakeWord/archive/$EVEIL_MWW_COMMIT.tar.gz" \
+                      | tar -xz -C "$VENV.tmp/mww" --strip-components=1
+                    SITE=$("$VENV.tmp/bin/python" -c 'import site; print(site.getsitepackages()[0])')
+                    echo "$VENV/mww" > "$SITE/microwakeword-sources.pth"
+                    mv "$VENV.tmp" "$VENV"
+                  fi
+                  "$VENV/bin/python" -c 'import microwakeword.audio.augmentation, microwakeword.layers'
+                  # cuDNN 9 et CUDA 12.9 des paquets nvidia-* (requirements.txt).
+                  SITE=$("$VENV/bin/python" -c 'import site; print(site.getsitepackages()[0])')
+                  export LD_LIBRARY_PATH="$(ls -d "$SITE"/nvidia/*/lib | tr '\n' ':')${LD_LIBRARY_PATH:-}"
+                  exec "$VENV/bin/python" -u /app/entrainer.py
+              env:
+                - name: EVEIL_MWW_COMMIT
+                  value: 4665173cd35f1cff9a61e06fc427f124766c488e  # « Pin dependencies (#98) », 2026-07-06
+                - name: EVEIL_DONNEES
+                  value: /donnees
+                - name: EVEIL_CACHE
+                  value: /cache
+                - name: EVEIL_TF_MEMOIRE_MIO
+                  value: "3000"
+                # Toutes les cartes visibles pour nvidia-smi (l'attente du repos lit
+                # les trois) ; l'entraînement n'en prend qu'une (CUDA_VISIBLE_DEVICES).
+                - name: NVIDIA_VISIBLE_DEVICES
+                  value: all
+                - name: NVIDIA_DRIVER_CAPABILITIES
+                  value: compute,utility
+                - name: TF_CPP_MIN_LOG_LEVEL
+                  value: "1"
+                - name: EVEIL_GOOGLE_CLE
+                  valueFrom: { secretKeyRef: { name: mots-eveil-google, key: cle, optional: true } }
+              resources:
+                requests: { cpu: "2", memory: 6Gi }
+                limits: { memory: 20Gi }
+              volumeMounts:
+                - { name: app, mountPath: /app, readOnly: true }
+                - { name: cache, mountPath: /cache }
+                - { name: donnees, mountPath: /donnees }
+          volumes:
+            - name: app
+              configMap:
+                name: entraineur
+            - name: cache
+              hostPath:
+                path: /var/lib/mots-eveil
+                type: DirectoryOrCreate
+            - name: donnees
+              persistentVolumeClaim:
+                claimName: mots-eveil

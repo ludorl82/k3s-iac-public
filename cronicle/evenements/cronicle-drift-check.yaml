@@ -1,0 +1,33 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emxjwneem01
+title: "Cronicle Drift Check"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 5
+  minutes:
+  - 55
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 600
+catch_up: 0
+max_children: 1
+retries: 0
+notes: "Daily 05:55 (created 2026-12-11). k3s-iac cronicle/evenements/ (the events under git, k3s-iac#368) vs Cronicle's storage; never writes to Cronicle. Red names the differences. Kuma push monitor 93 \"cronicle-drift\" (absence, 25 h). Runbook: k3s-iac cronicle/README.md."
+params:
+  script: |
+    #!/bin/sh
+    # Cronicle Drift Check. La logique est dans git : k3s-iac cronicle/cronicle-iac.py,
+    # monté en /iac par le ConfigMap cronicle-iac (avec les événements). Compare
+    # cronicle/evenements/ au stockage de Cronicle (storage-cli, lecture seule).
+    # Le jeton de la sonde Kuma reste ICI.
+    set -u
+    PUSH="https://kuma.lab.example/api/push/EXAMPLETOKEN-KUMA"
+    apk add --no-cache python3 py3-yaml > /dev/null 2>&1 || true
+    cd /tmp && python3 -I /iac/cronicle-iac.py comparer --dossier /iac --kuma "$PUSH"
+  annotate: 0
+  json: 0

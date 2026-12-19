@@ -1,0 +1,438 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cronicle
+  namespace: cronicle
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: cronicle
+  template:
+    metadata:
+      labels:
+        app: cronicle
+    spec:
+      hostname: cronicle
+      serviceAccountName: cronicle-job-trigger
+      # WAIT FOR DNS BEFORE CRONICLE READS ITS STATE (2026-10-05).
+      #
+      # At start-up Cronicle reads global/state from S3, once, and if that
+      # read fails it carries on with an EMPTY state. The empty state has no
+      # catch-up cursors, and for an event with catch_up: 1 the scheduler
+      # then compares `undefined < now` -- always false -- and skips the event
+      # every minute, forever, without a log line. It also writes that empty
+      # state back to S3 every minute, so a restart does not repair it.
+      #
+      # It happened on 2026-10-04 20:44: eventreur was unplugged, the pod was
+      # recreated on bob while cluster DNS answered EAI_AGAIN, and the next
+      # night 9 of 10 backups (every catch_up event) simply never started.
+      # Repaired by hand with update_event reset_cursor.
+      #
+      # This gate holds the pod in Init until the bucket's name resolves; a
+      # pod stuck in Init is visible, a scheduler that silently skips is not.
+      initContainers:
+        - name: wait-for-s3-dns
+          image: soulteary/cronicle:0.9.80
+          command:
+            - sh
+            - -c
+            - |
+              host=cronicle-data-example-com.s3.ca-central-1.amazonaws.com
+              until nslookup "$host" >/dev/null 2>&1; do
+                echo "waiting for DNS: $host"
+                sleep 5
+              done
+      containers:
+        - name: cronicle
+          image: soulteary/cronicle:0.9.80
+          env:
+            - name: KUBECONFIG
+              value: /root/.kube/config
+          # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION for the S3
+          # storage engine — the SDK default credential chain picks these up,
+          # so the mounted config.json never holds a credential. Secret is
+          # created out of band (user cronicle-s3 in aws-iac, key in KeePass).
+          envFrom:
+            - secretRef:
+                name: cronicle-s3-credentials
+          # The tools the jobs need (ssh, curl, kubectl) are fetched here, at
+          # every start, so they are only as reliable as the network at that
+          # moment. Until 2026-10-05 nothing retried and nothing checked:
+          # when eventreur was unplugged on 2026-10-04 the pod was recreated on
+          # bob while cluster DNS answered EAI_AGAIN, `apk add` failed, and
+          # the pod ran without ssh. The next 04:30 "IaC Drift Checks (aws +
+          # cloudflare)" died in 0 s on `ssh: not found` (code 127), no
+          # workflow was dispatched, and Kuma 40/43 went red on silence.
+          #
+          # So each step is retried for ~5 min, and the hook FAILS if a tool is
+          # still missing: a failed postStart makes the kubelet kill and
+          # restart the container, which is loud (CrashLoopBackOff), where a
+          # pod that looks Running without ssh is not.
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    retry() { n=0; until "$@"; do n=$((n+1)); [ $n -ge 30 ] && return 1; sleep 10; done; }
+                    retry apk add --no-cache openssh-client curl || exit 1
+                    ARCH=$(uname -m)
+                    case "$ARCH" in
+                      x86_64) ARCH=amd64 ;;
+                      aarch64) ARCH=arm64 ;;
+                    esac
+                    retry sh -c 'curl -fsSL https://dl.k8s.io/release/stable.txt > /tmp/kver' || exit 1
+                    KVER=$(cat /tmp/kver)
+                    retry curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KVER}/bin/linux/${ARCH}/kubectl" || exit 1
+                    chmod +x /usr/local/bin/kubectl
+                    command -v ssh >/dev/null && /usr/local/bin/kubectl version --client >/dev/null || exit 1
+                    mkdir -p /root/.kube
+                    kubectl config set-cluster in-cluster --server=https://kubernetes.default.svc --certificate-authority=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt --embed-certs=true
+                    kubectl config set-credentials cronicle --token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+                    kubectl config set-context in-cluster --cluster=in-cluster --user=cronicle
+                    kubectl config use-context in-cluster
+          ports:
+            - containerPort: 3012
+              name: http
+          # Probes date from the NFS era (a wedged hard mount left the pod
+          # Running-but-dead, seen 2026-07-25). Storage is S3 now, but they
+          # stay: /api/app/ping is served by the same process that talks to
+          # S3, so a dead storage backend still times the probe out.
+          # The postStart hook installs kubectl over the network, so give startup
+          # a wide margin before liveness is allowed to kill anything.
+          startupProbe:
+            httpGet: { path: /api/app/ping, port: 3012 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /api/app/ping, port: 3012 }
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /api/app/ping, port: 3012 }
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 2
+          volumeMounts:
+            # Stateless since 2026-08-07: all durable data is in S3 (see
+            # config-configmap.yaml). logs and queue are local scratch — live
+            # job logs land in logs/jobs/ and are uploaded to storage on
+            # completion, so losing them on pod churn only costs in-flight
+            # runs. No mount at data/ or plugins/ (plugins was always empty).
+            - name: scratch
+              mountPath: /opt/cronicle/logs
+              subPath: logs
+            - name: scratch
+              mountPath: /opt/cronicle/queue
+              subPath: queue
+            - name: cronicle-config
+              mountPath: /opt/cronicle/conf/config.json
+              subPath: config.json
+              readOnly: true
+            - name: coquille-known-hosts
+              mountPath: /keys/known_hosts
+              subPath: known_hosts
+              readOnly: true
+            # Les événements sous git (kustomization.yaml) et l'outil qui les
+            # compare au stockage. SANS subPath : le ConfigMap se met à jour en
+            # place (~1 min) quand Argo l'applique, sans relancer le pod.
+            - name: cronicle-iac
+              mountPath: /iac
+              readOnly: true
+            - name: ssh-backup
+              mountPath: /keys/backup
+              readOnly: true
+            - name: ssh-weekly-updates
+              mountPath: /keys/weekly-updates
+              readOnly: true
+            - name: ssh-wan-ip-sync
+              mountPath: /keys/wan-ip-sync
+              readOnly: true
+            - name: ssh-backup-worker1
+              mountPath: /keys/backup-worker1
+              readOnly: true
+            - name: ssh-backup-cp-1
+              mountPath: /keys/backup-cp-1
+              readOnly: true
+            - name: ssh-backup-coquille
+              mountPath: /keys/backup-coquille
+              readOnly: true
+            - name: ssh-backup-worker2
+              mountPath: /keys/backup-worker2
+              readOnly: true
+            - name: ssh-keepass-backup
+              mountPath: /keys/keepass-backup
+              readOnly: true
+            - name: ssh-frigate-lowres-sync
+              mountPath: /keys/frigate-lowres-sync
+              readOnly: true
+            - name: ssh-frigate-snapshot-sync
+              mountPath: /keys/frigate-snapshot-sync
+              readOnly: true
+            - name: ssh-frigate-lowres-feed-watchdog
+              mountPath: /keys/frigate-lowres-feed-watchdog
+              readOnly: true
+            - name: ssh-frigate-lowres-prune
+              mountPath: /keys/frigate-lowres-prune
+              readOnly: true
+            - name: ssh-frigate-nas-backup
+              mountPath: /keys/frigate-nas-backup
+              readOnly: true
+            - name: ssh-frigate-recording-watchdog
+              mountPath: /keys/frigate-recording-watchdog
+              readOnly: true
+            - name: ssh-backup-aws
+              mountPath: /keys/backup-aws
+              readOnly: true
+            - name: ssh-nixos-drift
+              mountPath: /keys/nixos-drift
+              readOnly: true
+            - name: ssh-iac-updates
+              mountPath: /keys/iac-updates
+              readOnly: true
+            # A and B+D (2026-12-12): one key per run, forced to
+            # docs-and-drawings.sh --letters A / BD; they replaced the single
+            # "Nightly Diagram Sync" key. C (retired) and D alone (inside B's
+            # run) lost their keys and events on 2026-12-13.
+            - name: ssh-nuit-a
+              mountPath: /keys/nuit-a
+              readOnly: true
+            - name: ssh-nuit-b
+              mountPath: /keys/nuit-b
+              readOnly: true
+            # The morning chain's three jobs (2026-08-09): Cronicle is now the
+            # only scheduler for the diagram pipeline. drift-dispatch and
+            # arch-refresh only trigger GitHub workflows and wait for them;
+            # snapshot-publish is the manual, no-timing event that crosses
+            # the private->public boundary.
+            - name: ssh-drift-dispatch
+              mountPath: /keys/drift-dispatch
+              readOnly: true
+            - name: ssh-arch-refresh
+              mountPath: /keys/arch-refresh
+              readOnly: true
+            - name: ssh-snapshot-publish
+              mountPath: /keys/snapshot-publish
+              readOnly: true
+            - name: ssh-ha-backup
+              mountPath: /keys/ha-backup
+              readOnly: true
+            # Bob persona drift (2026-09-16): forced command on the console
+            # container -> nixos-iac scripts/bob-persona-drift.sh. Kuma 76.
+            - name: ssh-bob-drift
+              mountPath: /keys/bob-drift
+              readOnly: true
+            # pfSense drift (2026-09-26): forced command on router's admin
+            # account -> /root/scripts/export-config.php (redacted export only),
+            # plus a read-only deploy key on the private pfsense-iac repo.
+            - name: ssh-pfsense-drift
+              mountPath: /keys/pfsense-drift
+              readOnly: true
+            # Home Assistant drift (2026-09-27): forced command on automatron's
+            # Terminal & SSH add-on -> /data/iac/export.sh (redacted export
+            # only), plus a read-only deploy key on the private ha-iac repo.
+            - name: ssh-ha-drift
+              mountPath: /keys/ha-drift
+              readOnly: true
+            # Console instantané (2026-10-12, 23:00): forced command on the
+            # console container -> run-from-cp-1.sh console-snapshot.sh,
+            # the sanitized public snapshot of the tmux session « claude ».
+            - name: ssh-console-instantane
+              mountPath: /keys/console-instantane
+              readOnly: true
+            # Chats de la nuit (2026-11-08, 00:30): forced command on the console
+            # container -> run-from-cp-1.sh night-chats.sh, which summarizes and
+            # judges the claude.ai chats deposited in labo/conversations/.
+            - name: ssh-chats-nuit
+              mountPath: /keys/chats-nuit
+              readOnly: true
+            # Opus, la file de la nuit (2026-12-08, 08:00): forced command on the
+            # console container -> run-from-cp-1.sh night-queue.sh, which
+            # trims labo/nuit/incertitudes.md with claude -p (never asks).
+            - name: ssh-opus-file
+              mountPath: /keys/opus-file
+              readOnly: true
+            # Copies publiques, chaque nuit (2026-12-11, 02:30) : forced command on
+            # the console container -> run-from-cp-1.sh public-copies.sh, which
+            # sanitizes, has qwen4 review the diff, and publishes what it approves.
+            - name: ssh-publication-nuit
+              mountPath: /keys/publication-nuit
+              readOnly: true
+            # Opus, audit des copies publiques (2026-12-11, Sundays 10:00): forced
+            # command -> run-from-cp-1.sh public-copies-audit.sh (read-only).
+            - name: ssh-audit-publication
+              mountPath: /keys/audit-publication
+              readOnly: true
+            # K — Le fil de Bob (2026-12-12, Tuesdays 06:45) and L — L'allure des
+            # dessins (Sundays 07:55): forced commands -> run-from-cp-1.sh
+            # bob-thread.sh / drawings-look.sh. Both moved here from the Claude app.
+            - name: ssh-fil-de-bob
+              mountPath: /keys/fil-de-bob
+              readOnly: true
+            - name: ssh-allure-dessins
+              mountPath: /keys/allure-dessins
+              readOnly: true
+      volumes:
+        - name: scratch
+          emptyDir: {}
+        - name: cronicle-config
+          configMap:
+            name: cronicle-config
+        - name: cronicle-iac
+          configMap:
+            name: cronicle-iac
+        - name: coquille-known-hosts
+          configMap:
+            name: coquille-known-hosts
+        - name: ssh-backup
+          secret:
+            secretName: cronicle-ssh-backup
+            defaultMode: 0400
+        - name: ssh-weekly-updates
+          secret:
+            secretName: cronicle-ssh-weekly-updates
+            defaultMode: 0400
+        - name: ssh-wan-ip-sync
+          secret:
+            secretName: cronicle-ssh-wan-ip-sync
+            defaultMode: 0400
+        - name: ssh-backup-worker1
+          secret:
+            secretName: cronicle-ssh-backup-worker1
+            defaultMode: 0400
+        - name: ssh-backup-cp-1
+          secret:
+            secretName: cronicle-ssh-backup-cp-1
+            defaultMode: 0400
+        - name: ssh-backup-coquille
+          secret:
+            secretName: cronicle-ssh-backup-coquille
+            defaultMode: 0400
+        - name: ssh-backup-worker2
+          secret:
+            secretName: cronicle-ssh-backup-worker2
+            defaultMode: 0400
+        - name: ssh-keepass-backup
+          secret:
+            secretName: cronicle-ssh-keepass-backup
+            defaultMode: 0400
+        - name: ssh-frigate-lowres-sync
+          secret:
+            secretName: cronicle-ssh-frigate-lowres-sync
+            defaultMode: 0400
+        - name: ssh-frigate-snapshot-sync
+          secret:
+            secretName: cronicle-ssh-frigate-snapshot-sync
+            defaultMode: 0400
+        - name: ssh-frigate-lowres-feed-watchdog
+          secret:
+            secretName: cronicle-ssh-frigate-lowres-feed-watchdog
+            defaultMode: 0400
+        - name: ssh-frigate-lowres-prune
+          secret:
+            secretName: cronicle-ssh-frigate-lowres-prune
+            defaultMode: 0400
+        - name: ssh-frigate-nas-backup
+          secret:
+            secretName: cronicle-ssh-frigate-nas-backup
+            defaultMode: 0400
+        - name: ssh-frigate-recording-watchdog
+          secret:
+            secretName: cronicle-ssh-frigate-recording-watchdog
+            defaultMode: 0400
+        - name: ssh-backup-aws
+          secret:
+            secretName: cronicle-ssh-backup-aws
+            defaultMode: 0400
+        - name: ssh-nixos-drift
+          secret:
+            secretName: cronicle-ssh-nixos-drift
+            defaultMode: 0400
+        - name: ssh-iac-updates
+          secret:
+            secretName: cronicle-ssh-iac-updates
+            defaultMode: 0400
+        - name: ssh-nuit-a
+          secret:
+            secretName: cronicle-ssh-nuit-a
+            defaultMode: 0400
+        - name: ssh-nuit-b
+          secret:
+            secretName: cronicle-ssh-nuit-b
+            defaultMode: 0400
+        - name: ssh-drift-dispatch
+          secret:
+            secretName: cronicle-ssh-drift-dispatch
+            defaultMode: 0400
+        - name: ssh-arch-refresh
+          secret:
+            secretName: cronicle-ssh-arch-refresh
+            defaultMode: 0400
+        - name: ssh-snapshot-publish
+          secret:
+            secretName: cronicle-ssh-snapshot-publish
+            defaultMode: 0400
+        - name: ssh-ha-backup
+          secret:
+            secretName: cronicle-ssh-ha-backup
+            defaultMode: 0400
+        - name: ssh-bob-drift
+          secret:
+            secretName: cronicle-ssh-bob-drift
+            defaultMode: 0400
+        - name: ssh-pfsense-drift
+          secret:
+            secretName: cronicle-ssh-pfsense-drift
+            defaultMode: 0400
+        - name: ssh-ha-drift
+          secret:
+            secretName: cronicle-ssh-ha-drift
+            defaultMode: 0400
+        - name: ssh-console-instantane
+          secret:
+            secretName: cronicle-ssh-console-instantane
+            defaultMode: 0400
+        - name: ssh-chats-nuit
+          secret:
+            secretName: cronicle-ssh-chats-nuit
+            defaultMode: 0400
+        - name: ssh-opus-file
+          secret:
+            secretName: cronicle-ssh-opus-file
+            defaultMode: 0400
+        - name: ssh-publication-nuit
+          secret:
+            secretName: cronicle-ssh-publication-nuit
+            defaultMode: 0400
+        - name: ssh-audit-publication
+          secret:
+            secretName: cronicle-ssh-audit-publication
+            defaultMode: 0400
+        - name: ssh-fil-de-bob
+          secret:
+            secretName: cronicle-ssh-fil-de-bob
+            defaultMode: 0400
+        - name: ssh-allure-dessins
+          secret:
+            secretName: cronicle-ssh-allure-dessins
+            defaultMode: 0400
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cronicle
+  namespace: cronicle
+spec:
+  type: ClusterIP
+  selector:
+    app: cronicle
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3012

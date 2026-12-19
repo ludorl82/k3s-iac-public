@@ -1,0 +1,50 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emukdcv5s0k
+title: "ha-iac Drift Check"
+category: "Diagram pipeline"
+enabled: 1
+timing:
+  hours:
+  - 5
+  minutes:
+  - 50
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 600
+catch_up: 0
+max_children: 1
+retries: 0
+notes: |-
+  Daily 05:50 (created 2026-09-27). Not chained, like Bob persona drift and pfsense-iac: it reads automatron, it feeds nothing downstream.
+
+  Is the Home Assistant that runs the one that is written? Kuma 78 "ha-iac drift".
+  - up: automatron == ludorl82/ha-iac config/
+  - down: files named in the msg differ -> on the console, scripts/pull-config.sh opens a PR; merge = meant, close = undo in HA
+  - no beat: could not compare (ssh/export failed, exit 2)
+
+  Keys: Secret cronicle-ssh-ha-drift at /keys/ha-drift — id_ed25519 = forced command on the Terminal & SSH add-on (/data/iac/export.sh only; the key line lives in the add-on's authorized_keys OPTION), repo_ed25519 = read-only deploy key on ha-iac. Host key pinned in the repo (box/known_hosts).
+params:
+  script: |
+    #!/bin/sh
+    # Thin bootstrap. THE LOGIC IS IN GIT: ludorl82/ha-iac (private),
+    # scripts/ha-drift-check.sh. Compares automatron's Home Assistant config,
+    # exported and REDACTED on the box by a forced-command key, with config/.
+    #
+    # The Kuma push token stays HERE and travels by environment.
+    set -u
+    PUSH="https://kuma.lab.example/api/push/EXAMPLETOKEN-KUMA"
+    apk add --no-cache git python3 curl openssh > /dev/null 2>&1 || true
+    export GIT_SSH_COMMAND="ssh -i /keys/ha-drift/repo_ed25519 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/hd_kh"
+    rm -rf /tmp/ha-iac
+    if ! git clone -q --depth 1 git@github.com:ludorl82/ha-iac.git /tmp/ha-iac; then
+      curl -fsSk -G "$PUSH" --data-urlencode "status=down" --data-urlencode "msg=ha drift check broken: clone failed" > /dev/null
+      echo "ha-drift: could not clone ha-iac"; exit 1
+    fi
+    KUMA_PUSH_URL="$PUSH" HA_KEY=/keys/ha-drift/id_ed25519 exec sh /tmp/ha-iac/scripts/ha-drift-check.sh
+  annotate: 1
+  json: 0
+algo: random
+multiplex: 0

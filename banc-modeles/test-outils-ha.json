@@ -1,0 +1,31 @@
+{
+  "id": "outils-ha",
+  "type": "outils",
+  "titre": "Outils Home Assistant",
+  "description": "Le travail de Bob à la maison : choisir le bon outil de Home Assistant et le bon appareil, et ne rien appeler quand la question n'en demande pas. Mêmes noms d'outils qu'Assist.",
+  "consigne": "Tu contrôles la maison avec les outils fournis. Appelle un outil seulement si la demande le requiert.",
+  "outils": [
+    { "type": "function", "function": { "name": "HassTurnOn", "description": "Allume un appareil ou une entité.",
+      "parameters": { "type": "object", "properties": {
+        "name": { "type": "string", "description": "Nom de l'appareil" },
+        "area": { "type": "string", "description": "Pièce" } } } } },
+    { "type": "function", "function": { "name": "HassTurnOff", "description": "Éteint un appareil ou une entité.",
+      "parameters": { "type": "object", "properties": {
+        "name": { "type": "string", "description": "Nom de l'appareil" },
+        "area": { "type": "string", "description": "Pièce" } } } } },
+    { "type": "function", "function": { "name": "HassLightSet", "description": "Règle la luminosité (0 à 100) d'une lumière.",
+      "parameters": { "type": "object", "properties": {
+        "name": { "type": "string" }, "area": { "type": "string" },
+        "brightness": { "type": "integer", "minimum": 0, "maximum": 100 } }, "required": ["brightness"] } } }
+  ],
+  "cas": [
+    { "id": "allumer", "question": "Allume la lumière du salon.",
+      "attendu": { "appel": "HassTurnOn", "arguments_contiennent": ["salon"] } },
+    { "id": "eteindre", "question": "Éteins le ventilateur de la chambre.",
+      "attendu": { "appel": "HassTurnOff", "arguments_contiennent": ["ventilateur|chambre"] } },
+    { "id": "luminosite", "question": "Mets la lumière de la cuisine à 30 %.",
+      "attendu": { "appel": "HassLightSet", "arguments_contiennent": ["cuisine", "30"] } },
+    { "id": "rien", "question": "S'il est midi à Montréal, quelle heure est-il à Paris ? Réponds en une phrase.",
+      "attendu": { "aucun_appel": true } }
+  ]
+}

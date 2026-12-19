@@ -1,0 +1,34 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emsgui1a401
+title: "HA Backup (automatron)"
+category: Backups
+enabled: 1
+timing:
+  hours:
+  - 2
+  minutes:
+  - 30
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 900
+catch_up: 1
+max_children: 0
+notes: |-
+  Nightly Home Assistant backup, off-box to S3.
+
+  Runs on worker2 via jumphost.lab.example over an SSH forced-command key
+  (/keys/ha-backup); worker2 pulls the snapshot from automatron.
+  Alerts: Kuma push monitor 55 "automatron-ha-backup".
+  Runbook: memory ha-backups-off-box-s3.
+
+  RESTORING needs the KeePass entry "Automatron Encryption key (claudecode)" --
+  the archives are encrypted and useless without it.
+params:
+  script: |
+    #!/bin/sh
+    ssh -i /keys/ha-backup/id_ed25519 -o UserKnownHostsFile=/keys/known_hosts -o StrictHostKeyChecking=yes ludorl82@jumphost.lab.example
+  annotate: 0
+  json: 0

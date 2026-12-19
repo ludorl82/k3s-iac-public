@@ -1,0 +1,28 @@
+# Kustomize so the scripts and the tests live as real files. The ConfigMap
+# keeps a FIXED name (no hash suffix): the orchestrator mounts it into the
+# bench Jobs it creates, so it has to know the name, and a Job reads the
+# current version when it starts — nothing to roll.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: banc-modeles
+
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - known-hosts.yaml
+  - cronjob.yaml
+
+configMapGenerator:
+  - name: banc-scripts
+    files:
+      - veille.py
+      - banc.py
+      - catalogue.json
+      # One file per test suite. Adding a suite = adding a test-*.json here.
+      - test-base.json
+      - test-quebecois.json
+      - test-outils-ha.json
+
+generatorOptions:
+  disableNameSuffixHash: true

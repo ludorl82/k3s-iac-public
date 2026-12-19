@@ -1,0 +1,90 @@
+# Radar (github.com/skyhook-io/radar): a Kubernetes explorer with an MCP
+# server. Deployed here ONLY as a read-only backend for labo-mcp's k3s_* tools.
+# Nothing reaches it from outside the cluster:
+#
+#   - no Ingress, no IngressRoute, no tunnel: the Service is ClusterIP;
+#   - radar/networkpolicy.yaml lets in only the labo-mcp pods, on 9280;
+#   - the chart's ClusterRole is get/list/watch plus pod logs: no Secrets, no
+#     exec, no port-forward, no Helm writes (the defaults, spelled out below
+#     so a chart bump cannot loosen them quietly). A write from Radar's UI or
+#     its full /mcp endpoint is refused by Kubernetes itself, not by Radar;
+#   - labo-mcp calls /mcp-readonly, where the write tools are not even listed.
+#
+# Its own UI has no authentication (auth.mode none): open it with
+# `kubectl -n radar port-forward svc/radar 9280` and the admin kubeconfig,
+# like Argo CD's.
+#
+# Pinned by hand like cert-manager: Renovate does not follow Helm charts here,
+# and Radar ships weekly. Bump after reading the release notes.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: radar-chart
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://skyhook-io.github.io/helm-charts
+    chart: radar
+    targetRevision: 1.17.0
+    helm:
+      releaseName: radar
+      valuesObject:
+        fullnameOverride: radar
+        # Anonymous usage counts are off unless set; say so explicitly.
+        usageReporting:
+          enabled: false
+        extraArgs:
+          - --disable-exec
+        rbac:
+          helm: false
+          secrets: false
+          viewRBAC: false
+          viewWebhooks: false
+          viewNodeRuntime: false
+          podExec: false
+          podLogs: true
+          portForward: false
+          selfUpgrade: false
+          # On by default for Cilium/Hubble, which this cluster does not run:
+          # it is the only Secret the chart would let Radar read.
+          traffic: false
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+        # One replica only (the chart's rule: each pod has its own caches and
+        # timeline), so a drain of its node cuts the k3s_* tools until the
+        # new pod has re-read the cluster. On 2026-10-23, draining vega to
+        # power it off moved Radar too, and the app's read of that very node
+        # timed out. The Pis are never drained for a power-off or a game
+        # night: prefer them. Preferred, not required, so Radar still runs
+        # elsewhere when both are down.
+        affinity:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: [worker1, worker2]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: radar
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: false
+    syncOptions:
+      # radar/ (the radar app) owns the namespace; this only covers the
+      # chart syncing first.
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas

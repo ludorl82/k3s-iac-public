@@ -1,0 +1,51 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emrvu489b04
+title: "Homelab Backup (aws)"
+category: Backups
+enabled: 1
+timing:
+  hours:
+  - 2
+  minutes:
+  - 15
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 3600
+chain: ""
+chain_error: ""
+catch_up: 1
+max_children: 1
+retries: 0
+notes: |-
+  Nightly homelab backup from the aws EC2 host to S3.
+
+  Runs on aws over an SSH forced-command key (/keys/backup-aws).
+  Alerts: Kuma push monitor 28 "aws-homelab-backup".
+  Runbook: net-cfgs/credentials.md, memory homelab-backup-s3-coquille-docker.
+
+  Shares the 02:15 slot with Homelab Backup (worker2) on purpose -- different
+  hosts, different prefixes, no contention.
+params:
+  script: |-
+    #!/bin/sh
+    ssh -i /keys/backup-aws/id_ed25519 -o UserKnownHostsFile=/keys/known_hosts -o StrictHostKeyChecking=yes ludorl82@aws.example.com
+  annotate: 1
+  json: 0
+algo: random
+cpu_limit: 0
+cpu_sustain: 0
+detached: 0
+log_max_size: 0
+memory_limit: 0
+memory_sustain: 0
+multiplex: 0
+notify_fail: ""
+notify_success: ""
+queue: 0
+queue_max: 1000
+retry_delay: 0
+stagger: 0
+web_hook: ""

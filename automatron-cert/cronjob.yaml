@@ -1,0 +1,105 @@
+# Carry automatron-tls (certificate.yaml) to Home Assistant — 2026-10-31.
+#
+# suspend: true — Cronicle owns the schedule (event « Certificat automatron »,
+# every night) and runs kubectl create job --from=cronjob/automatron-cert.
+#
+# Out of the repo, like every secret here:
+#   automatron-cert-ssh  key id_ed25519 — the automatron-cert key, whose
+#                        public half sits in the Terminal & SSH add-on's
+#                        authorized_keys OPTION as
+#                        command="/data/iac/cert.sh",restrict ssh-ed25519 …
+#
+# Each run:
+#   1. checks what cert-manager issued: both names, key matches, chain trusted
+#      by the SYSTEM store (a staging certificate stops here), 14 days left;
+#   2. asks the box for the sha256 of /ssl/ssl.combined: same -> Kuma up,
+#      nothing else happens (every night but one in ~60);
+#   3. otherwise sends the pair, the box arms a rollback (600 s) and
+#      restarts HA; the job waits for HA to SERVE the new leaf on 443 and for
+#      /manifest.json to answer 200 under system trust, then confirms. No
+#      confirm -> the old pair comes back and HA restarts on it.
+# Kuma push « Certificat automatron » on every outcome; a night without a
+# run shows as a missing beat.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: automatron-cert
+  namespace: automatron-cert
+spec:
+  schedule: "20 3 * * *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1200
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: push
+              image: alpine:3.24
+              env:
+                - name: KUMA
+                  valueFrom: { secretKeyRef: { name: kuma-push, key: push-url } }
+                - name: HA_HOST
+                  value: automatron.lab.example
+                - name: HA_IP
+                  value: 192.0.2.34
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  apk add -q --no-cache openssh-client openssl curl ca-certificates >/dev/null
+                  push() { curl -s -m5 -G "$KUMA" --data-urlencode "status=$1" --data-urlencode "msg=$2" >/dev/null || echo "kuma push failed"; }
+                  fail() { echo "FAIL: $1"; push down "$1"; exit 1; }
+                  box() { ssh -i /keys/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile=/etc/automatron/known_hosts -o ConnectTimeout=15 "root@$HA_HOST" "$@"; }
+                  C=/cert/tls.crt; K=/cert/tls.key; W=/tmp/w; mkdir -p $W
+                  # 1. What cert-manager issued.
+                  awk '/BEGIN CERT/{n++} n==1' $C > $W/leaf.pem
+                  awk '/BEGIN CERT/{n++} n>=2' $C > $W/chain.pem
+                  [ -s $W/chain.pem ] || fail "tls.crt sans chaîne"
+                  openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt -untrusted $W/chain.pem $W/leaf.pem >/dev/null 2>&1 \
+                    || fail "chaîne refusée par le magasin du système (staging ?)"
+                  for n in automatron.family.example automatron-local.family.example; do
+                    openssl x509 -in $W/leaf.pem -noout -checkhost "$n" | grep -q "does match" || fail "$n absent du certificat"
+                  done
+                  [ "$(openssl x509 -in $W/leaf.pem -noout -pubkey | sha256sum)" = "$(openssl pkey -in $K -pubout | sha256sum)" ] \
+                    || fail "la clé ne va pas avec le certificat"
+                  openssl x509 -in $W/leaf.pem -noout -checkend 1209600 >/dev/null || fail "certificat à moins de 14 jours de sa fin"
+                  END=$(openssl x509 -in $W/leaf.pem -noout -enddate | cut -d= -f2)
+                  # 2. What the box has.
+                  have=$(box fingerprint | awk '$2=="ssl.combined"{print $1}') || fail "ssh vers automatron impossible"
+                  want=$(sha256sum < $C | cut -d' ' -f1)
+                  if [ "$have" = "$want" ]; then echo "unchanged, expires $END"; push up "inchangé, expire $END"; exit 0; fi
+                  # 3. Install, see it served, confirm.
+                  T=$(date +%s); cp $C $W/ssl.combined; cp $K $W/ssl.key
+                  tar -C $W -cf - ssl.combined ssl.key | box install "$T" 600 || fail "installation refusée par la boîte"
+                  FP=$(openssl x509 -in $W/leaf.pem -noout -fingerprint -sha256)
+                  deadline=$(($(date +%s) + 480)); served=""
+                  while [ "$(date +%s)" -lt "$deadline" ]; do
+                    served=$(echo | timeout 10 openssl s_client -connect "$HA_IP:443" -servername automatron-local.family.example 2>/dev/null \
+                               | openssl x509 -noout -fingerprint -sha256 2>/dev/null || true)
+                    if [ "$served" = "$FP" ] && [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' --resolve automatron-local.family.example:443:$HA_IP \
+                         https://automatron-local.family.example/manifest.json)" = 200 ]; then
+                      box confirm "$T" || fail "confirmation refusée (retour arrière déjà fait ?)"
+                      echo "installed, expires $END"; push up "installé $T, expire $END"; exit 0
+                    fi
+                    sleep 15
+                  done
+                  fail "HA ne sert pas le nouveau certificat après 480 s : retour arrière sur la boîte"
+              volumeMounts:
+                - { name: cert, mountPath: /cert, readOnly: true }
+                - { name: ssh, mountPath: /keys, readOnly: true }
+                - { name: known-hosts, mountPath: /etc/automatron, readOnly: true }
+          volumes:
+            - name: cert
+              secret: { secretName: automatron-tls }
+            - name: ssh
+              secret: { secretName: automatron-cert-ssh, defaultMode: 0400 }
+            - name: known-hosts
+              configMap: { name: automatron-known-hosts }

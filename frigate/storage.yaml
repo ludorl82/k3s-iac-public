@@ -1,0 +1,44 @@
+# Frigate's data lives on the QNAP since 2026-10-24, so the pod can run on any
+# GPU node instead of being pinned to luna's local disk.
+#
+# One static NFS volume, the `frigate` share on DataVol1 (the 8 TB HDD, NOT the
+# `k8s` share on the 480 GB SSD: continuous recording is 6-11 GB/day of
+# sequential writes, which the HDD takes fine and which would fill and wear
+# the SSD). Exported rw, async, no_root_squash to 192.0.2.0/23.
+#   /frigate/media   -> /media/frigate (recordings, clips, exports, lowres/)
+#   /frigate/state   -> config.yml, model_cache/, and a consistent copy of
+#                       frigate.db (see deployment.yaml: the live database is
+#                       never on NFS)
+# Static PV + volumeName rather than nfs-client: the share is not under /k8s,
+# and the data must outlive any PVC.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: frigate-nas
+spec:
+  capacity:
+    storage: 1Ti
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=4.1
+    - hard
+  nfs:
+    server: 192.0.2.65
+    path: /frigate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: frigate-nas
+  namespace: frigate
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: frigate-nas
+  resources:
+    requests:
+      storage: 1Ti

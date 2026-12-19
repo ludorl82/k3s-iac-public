@@ -1,0 +1,128 @@
+# The model bench's orchestrator: looks for something new (an Ollama or
+# llama.cpp release, a model in the catalogue or freshly published on Hugging
+# Face), and when there is, measures it on bob's three RTX 3060 with
+# disposable Jobs. See README.md.
+#
+# suspend: true - scheduling owned by Cronicle (« Banc d'essai des modèles »,
+# 03:30): kubectl create job -n banc-modeles --from=cronjob/banc-veille.
+# Nothing new = exits in a few seconds and bob's Ollama is never touched.
+#
+# Two out-of-band Secrets in this namespace (never in git):
+#   banc-modeles-s3  AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION of
+#                    the IAM user banc-modeles (aws-iac, its bucket only)
+#   banc-modeles-r2  R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_ENDPOINT of
+#                    an R2 API token limited to the bucket labodeludo-live
+#                    (object read and write). Optional: without it the public
+#                    results file goes to S3 only.
+#   banc-ssh         id_ed25519, the key bob forces to banc-ctl
+#                    (nixos-iac hosts/bob: pause | reprise | etat)
+#   banc-kuma        KUMA_USER / KUMA_PASS (KeePass « Kuma »): pauses Kuma
+#                    monitor 5 « Ollama (bob) » during the window, since the
+#                    bench stops Ollama on purpose. Kuma has a single account,
+#                    so this is the admin login. Optional: without it (or if
+#                    pip fails) the bench runs and the monitor pages as before.
+#   banc-ntfy        token of the ntfy user `banc-modeles`, write-only to the
+#                    topic `banc`: the morning summary on Ludo's phone.
+#                    Optional: without it the summary is only in the log.
+#
+# backoffLimit 0 and restartPolicy Never on purpose: a retry would pause
+# Ollama a second time. A crash between pause and reprise is covered on
+# bob's side — the 2 h safety timer restarts Ollama whatever happens here.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: banc-veille
+  namespace: banc-modeles
+spec:
+  schedule: "30 3 * * *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 10800
+      template:
+        spec:
+          serviceAccountName: banc-veille
+          restartPolicy: Never
+          containers:
+            - name: veille
+              image: alpine:3.24
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  apk add --no-cache python3 py3-pip aws-cli openssh-client > /dev/null
+                  pip install -q --no-cache-dir --break-system-packages --root-user-action=ignore \
+                    uptime-kuma-api==1.2.1 \
+                    || echo "uptime-kuma-api not installed: Kuma monitor 5 will not be paused"
+                  exec python3 -u /banc/veille.py
+              env:
+                - name: BANC_BUCKET
+                  value: banc-modeles-example-com
+                - name: BANC_SSH
+                  value: ludorl82@bob.lab.example
+                # Kuma monitor 87 « banc-modeles » (push, 26 h): one beat per
+                # night, nothing new included; no beat = red on its own.
+                - name: BANC_KUMA_PUSH
+                  valueFrom: { secretKeyRef: { name: kuma-push, key: push-url } }
+                # Kuma monitor 5 « Ollama (bob) »: paused before banc-ctl pause,
+                # resumed after banc-ctl reprise (27B loaded). A failed resume
+                # turns monitor 87 red, so a muted monitor never goes unnoticed.
+                - name: BANC_KUMA_SONDE
+                  value: "5"
+                - name: BANC_KUMA_URL
+                  value: http://uptime-kuma.kuma.svc
+                - name: KUMA_USER
+                  valueFrom: { secretKeyRef: { name: banc-kuma, key: KUMA_USER, optional: true } }
+                - name: KUMA_PASS
+                  valueFrom: { secretKeyRef: { name: banc-kuma, key: KUMA_PASS, optional: true } }
+                # One line per measured model, only on nights with measurements.
+                - name: BANC_NTFY_URL
+                  value: http://ntfy.ntfy.svc.cluster.local/banc
+                - name: BANC_NTFY_TOKEN
+                  valueFrom: { secretKeyRef: { name: banc-ntfy, key: token, optional: true } }
+                # The public file next to the site, read by labodeludo.dev/banc/
+                # in the browser (aws-iac grants banc-modeles this one key).
+                # Read back through the public URL after each upload.
+                - name: BANC_PUBLIC_S3
+                  value: s3://labodeludo.dev/banc/resultats.json
+                - name: BANC_PUBLIC_URL
+                  value: https://labodeludo.dev/banc/resultats.json
+                # The same file, also dropped in the R2 bucket the Worker
+                # labodeludo-live serves (cloudflare-iac): the site's production
+                # is moving from S3 to Cloudflare Pages, which takes no side
+                # drops. Optional on purpose: without the Secret the bench
+                # writes to S3 only, as before. Once R2 holds the file, the
+                # site serves that copy, and the read-back above checks it.
+                - name: BANC_PUBLIC_R2
+                  value: s3://labodeludo-live/banc/resultats.json
+                - name: R2_ACCESS_KEY_ID
+                  valueFrom: { secretKeyRef: { name: banc-modeles-r2, key: R2_ACCESS_KEY_ID, optional: true } }
+                - name: R2_SECRET_ACCESS_KEY
+                  valueFrom: { secretKeyRef: { name: banc-modeles-r2, key: R2_SECRET_ACCESS_KEY, optional: true } }
+                - name: R2_ENDPOINT
+                  valueFrom: { secretKeyRef: { name: banc-modeles-r2, key: R2_ENDPOINT, optional: true } }
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom: { secretKeyRef: { name: banc-modeles-s3, key: AWS_ACCESS_KEY_ID } }
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom: { secretKeyRef: { name: banc-modeles-s3, key: AWS_SECRET_ACCESS_KEY } }
+                - name: AWS_REGION
+                  valueFrom: { secretKeyRef: { name: banc-modeles-s3, key: AWS_REGION } }
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 512Mi }
+              volumeMounts:
+                - { name: scripts, mountPath: /banc, readOnly: true }
+                - { name: ssh, mountPath: /etc/banc-ssh, readOnly: true }
+                - { name: hotes, mountPath: /etc/banc-hotes, readOnly: true }
+          volumes:
+            - name: scripts
+              configMap: { name: banc-scripts }
+            - name: ssh
+              secret: { secretName: banc-ssh, defaultMode: 0400 }
+            - name: hotes
+              configMap: { name: banc-hotes }

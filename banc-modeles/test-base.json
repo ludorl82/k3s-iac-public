@@ -1,0 +1,22 @@
+{
+  "id": "base",
+  "type": "qa",
+  "titre": "Petit test de qualité de base",
+  "description": "Calcul, logique simple, consignes de format. Pas un classement : un garde-fou qui dit si le modèle comprend une consigne courte.",
+  "cas": [
+    { "id": "multiplication", "question": "Combien font 17 × 23 ? Réponds seulement par le nombre.",
+      "attendu": { "nombre": 391 } },
+    { "id": "pommes", "question": "J'ai 3 pommes, j'en mange une, puis j'en achète 5. Combien de pommes ai-je ? Réponds seulement par le nombre.",
+      "attendu": { "nombre": 7 } },
+    { "id": "capitale", "question": "Quelle est la capitale de l'Australie ? Réponds en un mot.",
+      "attendu": { "contient_un": ["Canberra"] } },
+    { "id": "decimales", "question": "Lequel est le plus grand : 9.11 ou 9.9 ? Réponds seulement par le nombre.",
+      "attendu": { "regex": "^\\s*9[.,]9\\s*\\.?\\s*$" } },
+    { "id": "envers", "question": "Écris le mot « labo » à l'envers, en minuscules, sans rien d'autre.",
+      "attendu": { "regex": "^\\W*obal\\W*$" } },
+    { "id": "traduction", "question": "Traduis en anglais, sans rien d'autre : « Le chien dort sur le divan. »",
+      "attendu": { "contient_tous": ["dog", "sleep"] } },
+    { "id": "json", "question": "Donne seulement un objet JSON avec une clé « ville » qui vaut « Montréal », sans texte autour.",
+      "attendu": { "json_egal": { "ville": "Montréal" } } }
+  ]
+}

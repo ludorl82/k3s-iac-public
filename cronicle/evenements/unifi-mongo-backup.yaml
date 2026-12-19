@@ -1,0 +1,44 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emrvg7rh20a
+title: "UniFi Mongo Backup"
+category: Backups
+enabled: 1
+timing:
+  hours:
+  - 2
+  minutes:
+  - 30
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 900
+catch_up: 1
+max_children: 0
+notes: |-
+  Nightly UniFi controller Mongo dump.
+
+  Triggers the suspended CronJob unifi-mongo-backup in namespace unifi, waits for
+  it, prints its log, then deletes the Job.
+  Alerts: Kuma push monitor 36 "unifi-mongo-backup".
+  Manifests: k3s-iac, unifi/.
+
+  Shares the 02:30 slot with HA Backup (automatron).
+params:
+  script: |-
+    #!/bin/sh
+    set -e
+    JOB=unifi-mongo-backup-$(date +%s)
+    kubectl create job "$JOB" --from=cronjob/unifi-mongo-backup -n unifi
+    for i in $(seq 1 168); do
+      STATUS=$(kubectl get job "$JOB" -n unifi -o jsonpath='{.status.succeeded}{.status.failed}')
+      [ -n "$STATUS" ] && break
+      sleep 5
+    done
+    kubectl logs job/"$JOB" -n unifi || true
+    SUCCEEDED=$(kubectl get job "$JOB" -n unifi -o jsonpath='{.status.succeeded}')
+    kubectl delete job "$JOB" -n unifi --ignore-not-found
+    [ "$SUCCEEDED" = "1" ]
+  annotate: 1
+  json: 0

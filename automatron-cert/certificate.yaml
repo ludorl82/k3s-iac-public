@@ -1,0 +1,37 @@
+# Home Assistant's certificate (automatron), from Let's Encrypt — 2026-10-31.
+#
+# automatron served a Cloudflare ORIGIN certificate for *.family.example: trusted
+# by Cloudflare's edge only, so every client on the LAN pinned Cloudflare's
+# Origin roots or used -k, and phones on the internal URL got a warning. This
+# one is publicly trusted for both names HA answers to:
+#   automatron.family.example        the tunnel (cloudflared, no_tls_verify)
+#   automatron-local.family.example  the LAN, public A record -> 192.0.2.34
+# Both are already public (DNS records in cloudflare-iac), so the CT log
+# reveals nothing new.
+#
+# cronjob.yaml carries it to the box each night (ha-iac box/cert.sh) and
+# restarts HA only when it changed: about every 60 days, renewal at 2/3 of
+# the 90 days.
+#
+# RSA 2048, like the old one. PRODUCTION issuer since 2026-10-31. Staging came
+# first and passed: order valid in 90 s (DNS-01 on family.example with the widened
+# token), "(STAGING) Ersatz Emmer YR2", both names, chain of 3 — and the
+# CronJob refused it ("chaîne refusée par le magasin du système") before any
+# contact with the box, as it must.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: automatron
+  namespace: automatron-cert
+spec:
+  secretName: automatron-tls
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  dnsNames:
+    - automatron.family.example
+    - automatron-local.family.example
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Always

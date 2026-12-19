@@ -1,0 +1,34 @@
+# Événement Cronicle. LA SOURCE EST ICI : un changement fait dans l'interface
+# de Cronicle sans passer par ce fichier est une dérive, signalée chaque jour
+# par « Cronicle Drift Check » (cronicle/cronicle-iac.py). Voir cronicle/README.md.
+id: emrvsc95a01
+title: "KeePass Backup (aws)"
+category: Backups
+enabled: 1
+timing:
+  hours:
+  - 1
+  minutes:
+  - 5
+timezone: "America/Toronto"
+target: main
+plugin: shellplug
+timeout: 600
+catch_up: 1
+max_children: 0
+notes: |-
+  Nightly KeePass database backup to S3.
+
+  Runs: aws:/opt/scripts/backup_keepass.py, over an SSH forced-command key
+  (/keys/keepass-backup). Cronicle only triggers it.
+  Alerts: Kuma push monitor 3 "KeePass daily backup (aws)".
+  Runbook: net-cfgs/credentials.md (KeePass section).
+
+  The /opt/scripts tree on aws is declared in nixos-iac -- edit it there, not on
+  the box. A root-owned .bak file left in that directory kills the backup.
+params:
+  script: |-
+    #!/bin/sh
+    ssh -i /keys/keepass-backup/id_ed25519 -o UserKnownHostsFile=/keys/known_hosts -o StrictHostKeyChecking=yes ludorl82@aws.example.com
+  annotate: 1
+  json: 0
